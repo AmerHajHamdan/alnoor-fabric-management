@@ -1,0 +1,7 @@
+# This workspace also contains business spreadsheets and source references.
+# Keep the GitHub project limited to the web prototype and its design notes.
+*
+!/.gitignore
+!/index.html
+!/تصميم_النظام_الأولي.md
+!/README.md
