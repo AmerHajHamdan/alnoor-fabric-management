@@ -14,3 +14,12 @@
     @media(max-width:800px){.cash-grid{grid-template-columns:1fr}.cash-totals{grid-template-columns:1fr 1fr}}
     .admin-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(290px,.85fr);gap:16px}.admin-list{display:grid;gap:8px}.admin-row{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fffdfa}.admin-row-info{flex:1}.admin-row-info b{font-size:12px;display:block;margin-bottom:4px}.admin-row-info small{color:var(--muted);font-size:10px}.share-badge{background:#f3e9ee;color:#612742;border-radius:20px;padding:5px 8px;font-size:10px;white-space:nowrap}.admin-form{display:grid;gap:8px}.admin-note{padding:12px;border-radius:10px;background:#fbf8f3;color:#66555d;font-size:11px;line-height:1.6;margin:12px 0}
     @media(max-width:800px){.admin-grid{grid-template-columns:1fr}}
+/* POS workspace: a focused, full-screen work area with an explicit return to the backend. */
+body.pos-workspace .shell{display:block;min-height:100vh}
+body.pos-workspace .side,body.pos-workspace .topbar{display:none}
+body.pos-workspace .main{width:100%;min-width:0}
+body.pos-workspace .page{max-width:1600px;margin:0 auto;padding:24px clamp(16px,2.4vw,38px)}
+.pos-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.backend-return{width:auto;white-space:nowrap}
+body.pos-workspace .pos-head{padding-bottom:15px;border-bottom:1px solid var(--line)}
+@media(max-width:720px){body.pos-workspace .page{padding:16px 12px}.pos-head{align-items:flex-start;gap:12px;flex-direction:column}.pos-toolbar{justify-content:flex-start;width:100%}.pos-toolbar .branch{flex:1;min-width:110px}.backend-return{flex:1}}
