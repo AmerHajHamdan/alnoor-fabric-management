@@ -23,3 +23,7 @@ body.pos-workspace .page{max-width:1600px;margin:0 auto;padding:24px clamp(16px,
 .backend-return{width:auto;white-space:nowrap}
 body.pos-workspace .pos-head{padding-bottom:15px;border-bottom:1px solid var(--line)}
 @media(max-width:720px){body.pos-workspace .page{padding:16px 12px}.pos-head{align-items:flex-start;gap:12px;flex-direction:column}.pos-toolbar{justify-content:flex-start;width:100%}.pos-toolbar .branch{flex:1;min-width:110px}.backend-return{flex:1}}
+.invoice-lines{margin-top:12px;border-top:1px solid var(--line)}
+.invoice-line{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #f1ece7;font-size:11px}
+.invoice-line small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.invoice-line b{white-space:nowrap}
