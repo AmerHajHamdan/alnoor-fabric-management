@@ -31,7 +31,7 @@ window.AlnoorDemo = {
   products: [
     { id: 'p1', name: 'قماش كتان فاخر', code: 'LN-204', color: 'اللون 04 · بيج رملي', unit: 'متر', price: 28, stock: { 'wh-tripoli': 46.5, 'wh-sabrata': 34, 'wh-jmail': 21 }, swatch: 'linear-gradient(135deg,#e8ded3,#cbb9aa)' },
     { id: 'p2', name: 'قماش ستائر جاكار', code: 'C100', color: 'اللون 12 · عاجي', unit: 'متر', price: 42, stock: { 'wh-tripoli': 31, 'wh-sabrata': 18.5, 'wh-jmail': 26 }, swatch: 'linear-gradient(135deg,#f7f3ed,#ddd4c8)' },
-    { id: 'p3', name: 'قماش مخمل ناعم', code: 'VL-031', color: 'اللون 07 · عنابي', unit: 'متر', price: 36, stock: { 'wh-tripoli': 22.75, 'wh-sabrata': 14, 'wh-jmail': 19.5 }, swatch: 'linear-gradient(135deg,#8a536b,#612742)' },
+    { id: 'p3', name: 'قماش مخمل ناعم', code: 'VL-031', color: 'اللون 07 · عنابي', unit: 'متر', price: 36, stock: { 'wh-tripoli': 22.8, 'wh-sabrata': 14, 'wh-jmail': 19.5 }, swatch: 'linear-gradient(135deg,#8a536b,#612742)' },
     { id: 'p4', name: 'إكسسوار ستائر', code: 'AC-110', color: 'قطعة', unit: 'قطعة', price: 12, stock: { 'wh-tripoli': 84, 'wh-sabrata': 41, 'wh-jmail': 37 }, swatch: 'linear-gradient(135deg,#d9c8a9,#a98e62)' }
   ],
   veronaVariants: Array.from({ length: 24 }, (_, n) => ({
@@ -42,9 +42,9 @@ window.AlnoorDemo = {
     unit: 'متر',
     price: 44,
     stock: {
-      'wh-tripoli': +(18.25 + (n * 7 % 23)).toFixed(2),
-      'wh-sabrata': +(12.5 + (n * 5 % 19)).toFixed(2),
-      'wh-jmail': +(9.75 + (n * 9 % 17)).toFixed(2)
+      'wh-tripoli': +(18.3 + (n * 7 % 23)).toFixed(1),
+      'wh-sabrata': +(12.5 + (n * 5 % 19)).toFixed(1),
+      'wh-jmail': +(9.8 + (n * 9 % 17)).toFixed(1)
     },
     swatch: `linear-gradient(135deg,hsl(${(n * 31 + 12) % 360} 22% 88%),hsl(${(n * 31 + 12) % 360} 34% 64%))`
   })),
