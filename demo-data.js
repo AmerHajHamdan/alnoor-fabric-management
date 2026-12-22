@@ -49,19 +49,25 @@ window.AlnoorDemo = {
     swatch: `linear-gradient(135deg,hsl(${(n * 31 + 12) % 360} 22% 88%),hsl(${(n * 31 + 12) % 360} 34% 64%))`
   })),
   invoices: [
-    { id: 'TR-2084', customer: 'سالم علي', store: 'tripoli', saleDate: '2026-12-21', total: 100, paid: 0, payments: [] },
-    { id: 'SB-1142', customer: 'هدى مفتاح', store: 'sabrata', saleDate: '2026-12-20', total: 540, paid: 200, payments: [{ amount: 200, date: '2026-12-20', method: 'بطاقة' }] },
-    { id: 'JM-0927', customer: 'مريم فرج', store: 'jmail1', saleDate: '2026-12-19', total: 320, paid: 100, payments: [{ amount: 100, date: '2026-12-21', method: 'نقد' }] }
+    { id: 'TR-2084', customer: 'سالم علي', customerId: 'c1', store: 'tripoli', saleDate: '2026-12-21', total: 100, paid: 0, payments: [] },
+    { id: 'SB-1142', customer: 'هدى مفتاح', customerId: 'c2', store: 'sabrata', saleDate: '2026-12-20', total: 540, paid: 200, payments: [{ amount: 200, date: '2026-12-20', method: 'بطاقة' }] },
+    { id: 'JM-0927', customer: 'مريم فرج', customerId: 'c3', store: 'jmail1', saleDate: '2026-12-19', total: 320, paid: 100, payments: [{ amount: 100, date: '2026-12-21', method: 'نقد' }] }
   ],
   customers: [
-    { id: 'c1', name: 'سالم علي', phone: '091-000-1001', area: 'طرابلس', termDays: 30, notes: 'عميل أقمشة ستائر', status: 'active' },
-    { id: 'c2', name: 'هدى مفتاح', phone: '092-000-2002', area: 'صبراتة', termDays: 14, notes: '', status: 'active' },
-    { id: 'c3', name: 'مريم فرج', phone: '094-000-3003', area: 'الجميل', termDays: 0, notes: '', status: 'active' }
+    { id: 'c1', name: 'سالم علي', phone: '091-000-1001', area: 'طرابلس', store: 'tripoli', termDays: 30, notes: 'عميل أقمشة ستائر', status: 'active' },
+    { id: 'c2', name: 'هدى مفتاح', phone: '092-000-2002', area: 'صبراتة', store: 'sabrata', termDays: 14, notes: '', status: 'active' },
+    { id: 'c3', name: 'مريم فرج', phone: '094-000-3003', area: 'الجميل', store: 'jmail1', termDays: 0, notes: '', status: 'active' }
   ],
   dailyReceipts: [],
   cashRegisters: { tripoli: { open: true, opening: 300, openedAt: '2026-12-22 09:00', employee: 'محمد سالم' } },
   cashExpenses: [],
   cashSessions: [],
   expenseCategories: ['نقل وتوصيل', 'مصاريف لوجستية', 'صيانة'],
-  transfers: []
+  transfers: [],
+  suppliers: [
+    { id: 'sup1', name: 'مؤسسة الهدى للنسيج', phone: '091-000-4100', city: 'طرابلس', store: 'tripoli', notes: '', active: true },
+    { id: 'sup2', name: 'شركة ألوان المتوسط', phone: '092-000-5200', city: 'مصراتة', store: 'sabrata', notes: '', active: true }
+  ],
+  supplierBills: [],
+  supplierPayments: []
 };
