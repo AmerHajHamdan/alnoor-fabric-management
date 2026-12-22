@@ -14,7 +14,7 @@ This folder contains the first PostgreSQL schema migration for Alnoor. It is a d
 
 The app currently uses local browser storage. Do not point it at this schema yet. Implement and review transactional server operations first, especially sale posting with atomic stock deduction, customer collection with balance checks, transfer send/receive, return approval/refund, and cash-session close. These operations must write their stock, cash, invoice and audit effects together. Authentication, employee onboarding and permission editing also need a real admin flow.
 
-The first migration intentionally restricts direct browser writes to stock balances and customer payments. It allows invoice drafts for authorized staff; posting a sale is not implemented here.
+The first migration restricts direct browser writes to stock balances and customer payments. It provides `post_sale_invoice` to validate and post a draft sale, deduct stock, record stock movements and include immediate payment entries atomically. `record_customer_payment` applies a later payment to the original posted invoice and checks its remaining balance within the selected open shop session. Transfer send/receive, return approval/refund, and cash-session close still need equivalent transactional RPCs before production use.
 
 ## Setup
 

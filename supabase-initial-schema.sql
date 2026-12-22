@@ -113,6 +113,22 @@ create table public.stock_levels (
   primary key (warehouse_id, variant_id)
 );
 
+create table public.stock_movements (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.companies(id),
+  shop_id uuid not null references public.shops(id),
+  warehouse_id uuid not null references public.warehouses(id),
+  variant_id uuid not null references public.product_variants(id),
+  movement_type text not null check (movement_type in ('sale','return','transfer_out','transfer_in','adjustment')),
+  quantity_delta numeric(14,1) not null check (quantity_delta <> 0),
+  reference_type text not null,
+  reference_id uuid not null,
+  actor_id uuid not null references auth.users(id),
+  reason text,
+  created_at timestamptz not null default now()
+);
+create index stock_movements_shop_date_idx on public.stock_movements(shop_id, created_at desc);
+
 create table public.cash_sessions (
   id uuid primary key default gen_random_uuid(),
   shop_id uuid not null references public.shops(id) on delete cascade,
@@ -371,7 +387,7 @@ for each row execute function public.add_session_opener();
 do $$
 declare t text;
 begin
-  foreach t in array array['companies','company_memberships','warehouses','shops','shop_memberships','employee_profiles','pos_devices','customers','products','product_variants','stock_levels','cash_sessions','cash_session_members','invoices','invoice_lines','customer_payments','expense_categories','expenses','suppliers','supplier_bills','supplier_bill_payments','stock_transfers','stock_transfer_lines','return_requests','audit_events'] loop
+  foreach t in array array['companies','company_memberships','warehouses','shops','shop_memberships','employee_profiles','pos_devices','customers','products','product_variants','stock_levels','stock_movements','cash_sessions','cash_session_members','invoices','invoice_lines','customer_payments','expense_categories','expenses','suppliers','supplier_bills','supplier_bill_payments','stock_transfers','stock_transfer_lines','return_requests','audit_events'] loop
     execute format('alter table public.%I enable row level security', t);
   end loop;
 end $$;
@@ -401,6 +417,7 @@ create policy variants_company_read on public.product_variants for select to aut
 create policy variants_company_manage on public.product_variants for all to authenticated using (exists(select 1 from public.products p where p.id = product_id and public.user_is_company_executive(p.company_id))) with check (exists(select 1 from public.products p where p.id = product_id and public.user_is_company_executive(p.company_id)));
 create policy stock_company_read on public.stock_levels for select to authenticated using (exists(select 1 from public.warehouses w where w.id = warehouse_id and public.user_has_company_access(w.company_id)));
 create policy stock_company_manage on public.stock_levels for all to authenticated using (exists(select 1 from public.warehouses w where w.id = warehouse_id and public.user_is_company_executive(w.company_id))) with check (exists(select 1 from public.warehouses w where w.id = warehouse_id and public.user_is_company_executive(w.company_id)));
+create policy stock_movements_read on public.stock_movements for select to authenticated using (public.user_has_shop_access(shop_id));
 
 create policy cash_sessions_shop_read on public.cash_sessions for select to authenticated using (public.user_has_shop_access(shop_id));
 create policy cash_sessions_open on public.cash_sessions for insert to authenticated with check (public.user_has_shop_permission(shop_id,'cash.open') and opened_by = auth.uid());
@@ -440,6 +457,105 @@ create policy returns_create on public.return_requests for insert to authenticat
 create policy returns_approve on public.return_requests for update to authenticated using (public.user_has_shop_permission(shop_id,'return.approve')) with check (public.user_has_shop_permission(shop_id,'return.approve'));
 create policy audit_read on public.audit_events for select to authenticated using (public.user_has_company_access(company_id));
 create policy audit_insert on public.audit_events for insert to authenticated with check (actor_id = auth.uid() and public.user_has_company_access(company_id));
+
+-- Post a complete POS sale atomically: verify the invoice, lock balances, deduct
+-- stock, record movements, create any immediate receipts, then mark posted.
+create or replace function public.post_sale_invoice(target_invoice_id uuid, initial_payments jsonb default '[]'::jsonb)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  inv public.invoices%rowtype;
+  ln record;
+  pay jsonb;
+  pay_total numeric(12,2) := 0;
+  expected_subtotal numeric(12,2);
+  current_quantity numeric(14,1);
+  payment_amount numeric(12,2);
+  payment_method text;
+  payment_date date;
+  company_id_for_shop uuid;
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  select * into inv from public.invoices where id = target_invoice_id for update;
+  if not found or inv.created_by <> auth.uid() then raise exception 'invoice not found or not owned by current employee'; end if;
+  if inv.state <> 'draft' then raise exception 'invoice is not a draft'; end if;
+  if not public.user_has_shop_permission(inv.shop_id,'pos.sell') then raise exception 'sale permission required'; end if;
+  if jsonb_typeof(initial_payments) <> 'array' then raise exception 'payments must be an array'; end if;
+  if not exists (select 1 from public.cash_sessions cs join public.cash_session_members cm on cm.session_id=cs.id
+      where cs.id=inv.cash_session_id and cs.shop_id=inv.shop_id and cs.state='open' and cm.user_id=auth.uid()) then
+    raise exception 'employee must be authorized on the open shop cash session';
+  end if;
+  if inv.customer_id is not null and not exists(select 1 from public.customers c where c.id=inv.customer_id and c.shop_id=inv.shop_id) then
+    raise exception 'customer must belong to invoice shop';
+  end if;
+  if inv.pos_device_id is not null and not exists(select 1 from public.pos_devices d where d.id=inv.pos_device_id and d.shop_id=inv.shop_id and d.active) then
+    raise exception 'POS device must be active in invoice shop';
+  end if;
+  if not exists(select 1 from public.invoice_lines where invoice_id=inv.id) then raise exception 'invoice needs at least one line'; end if;
+  select coalesce(sum(line_total_lyd),0) into expected_subtotal from public.invoice_lines where invoice_id=inv.id;
+  if expected_subtotal <> inv.subtotal_lyd or inv.total_lyd <> inv.subtotal_lyd-inv.discount_lyd or inv.discount_lyd > inv.subtotal_lyd then
+    raise exception 'invoice totals do not match line totals';
+  end if;
+  for ln in select il.*, pv.unit as variant_unit, p.company_id
+    from public.invoice_lines il join public.product_variants pv on pv.id=il.variant_id
+    join public.products p on p.id=pv.product_id where il.invoice_id=inv.id order by il.id loop
+    if ln.line_total_lyd <> round(ln.quantity*ln.unit_price_lyd,2) or ln.unit <> ln.variant_unit then
+      raise exception 'invalid invoice line';
+    end if;
+    if ln.company_id <> (select s.company_id from public.shops s where s.id=inv.shop_id) then raise exception 'variant belongs to another company'; end if;
+    if ln.unit = 'piece' and ln.quantity <> trunc(ln.quantity) then raise exception 'piece quantity must be whole'; end if;
+    select coalesce(sl.quantity,0) into current_quantity from public.shops s
+      left join public.stock_levels sl on sl.warehouse_id=s.warehouse_id and sl.variant_id=ln.variant_id
+      where s.id=inv.shop_id for update of s;
+    if current_quantity < ln.quantity then raise exception 'insufficient stock for variant %', ln.variant_id; end if;
+    update public.stock_levels sl set quantity=sl.quantity-ln.quantity, updated_at=now()
+      from public.shops s where s.id=inv.shop_id and sl.warehouse_id=s.warehouse_id and sl.variant_id=ln.variant_id;
+    select s.company_id into company_id_for_shop from public.shops s where s.id=inv.shop_id;
+    insert into public.stock_movements(company_id,shop_id,warehouse_id,variant_id,movement_type,quantity_delta,reference_type,reference_id,actor_id)
+      select company_id_for_shop, inv.shop_id, s.warehouse_id, ln.variant_id, 'sale', -ln.quantity, 'invoice', inv.id, auth.uid()
+      from public.shops s where s.id=inv.shop_id;
+  end loop;
+  for pay in select value from jsonb_array_elements(initial_payments) loop
+    payment_amount := (pay->>'amount_lyd')::numeric;
+    payment_method := pay->>'method';
+    payment_date := coalesce((pay->>'received_at')::date, current_date);
+    if payment_amount <= 0 or payment_method not in ('cash','card','bank_transfer') then raise exception 'invalid payment'; end if;
+    pay_total := pay_total + payment_amount;
+  end loop;
+  if pay_total > inv.total_lyd then raise exception 'payments exceed invoice total'; end if;
+  if inv.customer_id is null and pay_total <> inv.total_lyd then raise exception 'unpaid balance requires a customer account'; end if;
+  for pay in select value from jsonb_array_elements(initial_payments) loop
+    insert into public.customer_payments(invoice_id,shop_id,cash_session_id,pos_device_id,received_by,received_at,amount_lyd,method)
+      values (inv.id,inv.shop_id,inv.cash_session_id,inv.pos_device_id,auth.uid(),coalesce((pay->>'received_at')::date,current_date),(pay->>'amount_lyd')::numeric,pay->>'method');
+  end loop;
+  update public.invoices set state='posted' where id=inv.id;
+end;
+$$;
+revoke all on function public.post_sale_invoice(uuid,jsonb) from public, anon;
+grant execute on function public.post_sale_invoice(uuid,jsonb) to authenticated;
+
+-- Later collection against the original invoice, dated on the actual receipt day.
+create or replace function public.record_customer_payment(target_invoice_id uuid, amount numeric, method text, received_at date, session_id uuid, device_id uuid default null)
+returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
+declare inv public.invoices%rowtype; payment_id uuid; paid_total numeric(12,2);
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  select * into inv from public.invoices where id=target_invoice_id for update;
+  if not found or inv.state <> 'posted' then raise exception 'posted invoice not found'; end if;
+  if not public.user_has_shop_permission(inv.shop_id,'invoice.collect') then raise exception 'collection permission required'; end if;
+  if amount <= 0 or method not in ('cash','card','bank_transfer') then raise exception 'invalid payment'; end if;
+  if not exists(select 1 from public.cash_sessions cs join public.cash_session_members cm on cm.session_id=cs.id
+    where cs.id=session_id and cs.shop_id=inv.shop_id and cs.state='open' and cm.user_id=auth.uid()) then
+    raise exception 'employee must be authorized on the open shop cash session';
+  end if;
+  select coalesce(sum(cp.amount_lyd),0) into paid_total from public.customer_payments cp where cp.invoice_id=inv.id;
+  if paid_total + amount > inv.total_lyd then raise exception 'payment exceeds outstanding invoice balance'; end if;
+  insert into public.customer_payments(invoice_id,shop_id,cash_session_id,pos_device_id,received_by,received_at,amount_lyd,method)
+    values(inv.id,inv.shop_id,session_id,device_id,auth.uid(),coalesce(received_at,current_date),amount,method) returning id into payment_id;
+  return payment_id;
+end;
+$$;
+revoke all on function public.record_customer_payment(uuid,numeric,text,date,uuid,uuid) from public, anon;
+grant execute on function public.record_customer_payment(uuid,numeric,text,date,uuid,uuid) to authenticated;
 
 -- Explicit grants keep the browser surface limited to signed-in users; RLS decides every row.
 revoke all on all tables in schema public from anon, authenticated;
