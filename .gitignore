@@ -3,5 +3,8 @@
 *
 !/.gitignore
 !/index.html
+!/app.js
+!/styles.css
+!/demo-data.js
 !/تصميم_النظام_الأولي.md
 !/README.md
