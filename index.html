@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>النور للأقمشة | إدارة الفروع</title>
   <link rel="stylesheet" href="styles.css">
-</head>
-<body>
+</head><body class="auth-required">
+<section class="auth-gate" id="auth-gate" aria-labelledby="auth-title"><div class="auth-card"><div class="brand auth-brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div><h1 id="auth-title">تسجيل الدخول</h1><p>استخدم حساب Supabase الذي أعدّته الإدارة.</p><form id="auth-form"><label class="auth-field">البريد الإلكتروني<input id="auth-email" type="email" autocomplete="username" required></label><label class="auth-field">كلمة المرور<input id="auth-password" type="password" autocomplete="current-password" required></label><button class="primary-btn" id="auth-submit" type="submit">دخول</button><div class="auth-message" id="auth-message" role="status"></div></form></div></section>
+
 <div class="shell">
   <aside class="side">
     <div class="brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div>
@@ -46,7 +47,7 @@
     </section>
   </main>
 </div><div class="toast" id="toast"></div>
-<script src="demo-data.js"></script>
-<script src="app.js"></script>
+<script src="demo-data.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-startup.js"></script>
 </body>
 </html>
