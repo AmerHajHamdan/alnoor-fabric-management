@@ -59,8 +59,9 @@ window.AlnoorDemo = {
     { id: 'c3', name: 'مريم فرج', phone: '094-000-3003', area: 'الجميل', termDays: 0, notes: '', status: 'active' }
   ],
   dailyReceipts: [],
-  cashRegisters: { 'tripoli_POS-01': { open: true, opening: 300, openedAt: '2026-12-22 09:00', employee: 'محمد سالم' } },
+  cashRegisters: { tripoli: { open: true, opening: 300, openedAt: '2026-12-22 09:00', employee: 'محمد سالم' } },
   cashExpenses: [],
   cashSessions: [],
-  expenseCategories: ['نقل وتوصيل', 'مصاريف لوجستية', 'صيانة']
+  expenseCategories: ['نقل وتوصيل', 'مصاريف لوجستية', 'صيانة'],
+  transfers: []
 };
