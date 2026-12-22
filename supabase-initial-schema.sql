@@ -135,11 +135,20 @@ create table public.cash_sessions (
   opened_by uuid not null references auth.users(id),
   opened_at timestamptz not null default now(),
   opening_cash_lyd numeric(12,2) not null default 0 check (opening_cash_lyd >= 0),
+  opening_card_lyd numeric(12,2) not null default 0 check (opening_card_lyd >= 0),
+  opening_cash_usd numeric(12,2) not null default 0 check (opening_cash_usd >= 0),
+  opening_card_usd numeric(12,2) not null default 0 check (opening_card_usd >= 0),
   state text not null default 'open' check (state in ('open','closed')),
   closed_by uuid references auth.users(id),
   closed_at timestamptz,
   counted_cash_lyd numeric(12,2) check (counted_cash_lyd >= 0),
+  counted_card_lyd numeric(12,2) check (counted_card_lyd >= 0),
+  counted_cash_usd numeric(12,2) check (counted_cash_usd >= 0),
+  counted_card_usd numeric(12,2) check (counted_card_usd >= 0),
   difference_lyd numeric(12,2),
+  card_difference_lyd numeric(12,2),
+  cash_difference_usd numeric(12,2),
+  card_difference_usd numeric(12,2),
   check ((state = 'open' and closed_at is null) or (state = 'closed' and closed_at is not null))
 );
 create unique index one_open_cash_session_per_shop on public.cash_sessions(shop_id) where state = 'open';
@@ -249,12 +258,14 @@ create table public.supplier_bill_payments (
   shop_id uuid not null references public.shops(id),
   supplier_bill_id uuid not null references public.supplier_bills(id) on delete restrict,
   paid_by uuid not null references auth.users(id),
+  cash_session_id uuid references public.cash_sessions(id),
   paid_at date not null default current_date,
   amount_lyd numeric(14,2) not null default 0 check (amount_lyd >= 0),
   amount_usd numeric(14,2) not null default 0 check (amount_usd >= 0),
   method text not null check (method in ('cash','card','bank_transfer')),
   created_at timestamptz not null default now(),
-  check (amount_lyd > 0 or amount_usd > 0)
+  check (amount_lyd > 0 or amount_usd > 0),
+  check (method = 'bank_transfer' or cash_session_id is not null)
 );
 
 create table public.stock_transfers (
@@ -350,7 +361,7 @@ returns boolean language sql stable security definer set search_path = public, p
         else false
       end
   ) or (
-    permission_code in ('reports.view','supplier.manage','expense.manage','users.manage','payroll.view','payroll.edit')
+    permission_code in ('reports.view','supplier.manage','expense.manage','users.manage','payroll.view','payroll.edit','pos.sell','invoice.collect','cash.open','cash.close','cash.authorize','inventory.transfer','return.request','return.approve','invoice.edit','customer.manage','shop.settings','expense.create')
     and exists (select 1 from public.shops s join public.company_memberships cm on cm.company_id = s.company_id
       where s.id = target_shop_id and cm.user_id = auth.uid() and cm.active and cm.role = 'executive')
   )
@@ -442,15 +453,15 @@ create policy expenses_manage on public.expenses for update to authenticated usi
 create policy suppliers_read on public.suppliers for select to authenticated using (public.user_has_shop_access(shop_id));
 create policy suppliers_manage on public.suppliers for all to authenticated using (public.user_has_shop_permission(shop_id,'supplier.manage')) with check (public.user_has_shop_permission(shop_id,'supplier.manage'));
 create policy supplier_bills_read on public.supplier_bills for select to authenticated using (public.user_has_shop_access(shop_id));
-create policy supplier_bills_manage on public.supplier_bills for all to authenticated using (public.user_has_shop_permission(shop_id,'supplier.manage')) with check (public.user_has_shop_permission(shop_id,'supplier.manage'));
+create policy supplier_bills_manage on public.supplier_bills for all to authenticated using (public.user_has_shop_permission(shop_id,'supplier.manage')) with check (public.user_has_shop_permission(shop_id,'supplier.manage') and exists(select 1 from public.suppliers sp where sp.id=supplier_id and sp.shop_id=supplier_bills.shop_id));
 create policy supplier_payments_read on public.supplier_bill_payments for select to authenticated using (public.user_has_shop_access(shop_id));
-create policy supplier_payments_create on public.supplier_bill_payments for insert to authenticated with check (public.user_has_shop_permission(shop_id,'supplier.manage') and paid_by = auth.uid());
+create policy supplier_payments_create on public.supplier_bill_payments for insert to authenticated with check (false);
 
 create policy transfers_shop_read on public.stock_transfers for select to authenticated using (public.user_has_shop_access(source_shop_id) and public.user_has_shop_access(destination_shop_id));
-create policy transfers_create on public.stock_transfers for insert to authenticated with check (public.user_has_shop_permission(source_shop_id,'inventory.transfer') and public.user_has_shop_permission(destination_shop_id,'inventory.transfer') and created_by = auth.uid());
+create policy transfers_create on public.stock_transfers for insert to authenticated with check (state='draft' and public.user_has_shop_permission(source_shop_id,'inventory.transfer') and public.user_has_shop_permission(destination_shop_id,'inventory.transfer') and created_by = auth.uid());
 create policy transfers_update on public.stock_transfers for update to authenticated using (public.user_has_shop_permission(source_shop_id,'inventory.transfer') and public.user_has_shop_permission(destination_shop_id,'inventory.transfer')) with check (public.user_has_shop_permission(source_shop_id,'inventory.transfer') and public.user_has_shop_permission(destination_shop_id,'inventory.transfer'));
 create policy transfer_lines_read on public.stock_transfer_lines for select to authenticated using (exists(select 1 from public.stock_transfers t where t.id = transfer_id and public.user_has_shop_access(t.source_shop_id) and public.user_has_shop_access(t.destination_shop_id)));
-create policy transfer_lines_create on public.stock_transfer_lines for insert to authenticated with check (exists(select 1 from public.stock_transfers t where t.id = transfer_id and public.user_has_shop_permission(t.source_shop_id,'inventory.transfer') and public.user_has_shop_permission(t.destination_shop_id,'inventory.transfer')));
+create policy transfer_lines_create on public.stock_transfer_lines for insert to authenticated with check (exists(select 1 from public.stock_transfers t where t.id = transfer_id and t.state='draft' and public.user_has_shop_permission(t.source_shop_id,'inventory.transfer') and public.user_has_shop_permission(t.destination_shop_id,'inventory.transfer')));
 
 create policy returns_shop_read on public.return_requests for select to authenticated using (public.user_has_shop_access(shop_id));
 create policy returns_create on public.return_requests for insert to authenticated with check (public.user_has_shop_permission(shop_id,'return.request') and requested_by = auth.uid());
@@ -566,7 +577,11 @@ grant usage, select on all sequences in schema public to authenticated;
 -- Until transactional payment and posting RPCs are added, browser clients cannot
 -- directly create receipts or alter stock balances.
 revoke insert, update, delete on public.customer_payments from authenticated;
+revoke insert, update, delete on public.supplier_bill_payments from authenticated;
 revoke insert, update, delete on public.stock_levels from authenticated;
+revoke update, delete on public.stock_transfers from authenticated;
+revoke update, delete on public.return_requests from authenticated;
+revoke update on public.cash_sessions from authenticated;
 revoke execute on function public.user_has_company_access(uuid) from public, anon;
 revoke execute on function public.user_is_company_executive(uuid) from public, anon;
 revoke execute on function public.user_has_shop_access(uuid) from public, anon;
@@ -576,6 +591,119 @@ grant execute on function public.user_has_company_access(uuid) to authenticated;
 grant execute on function public.user_is_company_executive(uuid) to authenticated;
 grant execute on function public.user_has_shop_access(uuid) to authenticated;
 grant execute on function public.user_has_shop_permission(uuid,text) to authenticated;
+
+-- Supplier payments preserve LYD and USD balances independently.
+create or replace function public.record_supplier_bill_payment(target_bill_id uuid, amount_lyd numeric, amount_usd numeric, method text, paid_at date, session_id uuid default null)
+returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
+declare b public.supplier_bills%rowtype; paid_lyd numeric(14,2); paid_usd numeric(14,2); payment_id uuid;
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  select * into b from public.supplier_bills where id=target_bill_id for update;
+  if not found or not public.user_has_shop_permission(b.shop_id,'supplier.manage') then raise exception 'supplier bill not found or permission denied'; end if;
+  if amount_lyd<0 or amount_usd<0 or (amount_lyd=0 and amount_usd=0) or method not in ('cash','card','bank_transfer') then raise exception 'invalid supplier payment'; end if;
+  if method<>'bank_transfer' and not exists(select 1 from public.cash_sessions cs join public.cash_session_members cm on cm.session_id=cs.id
+    where cs.id=session_id and cs.shop_id=b.shop_id and cs.state='open' and cm.user_id=auth.uid()) then
+    raise exception 'cash or card supplier payment requires an authorized open shop session';
+  end if;
+  select coalesce(sum(amount_lyd),0),coalesce(sum(amount_usd),0) into paid_lyd,paid_usd
+    from public.supplier_bill_payments where supplier_bill_id=b.id;
+  if paid_lyd+amount_lyd>b.total_lyd or paid_usd+amount_usd>b.total_usd then raise exception 'payment exceeds supplier bill balance'; end if;
+  insert into public.supplier_bill_payments(shop_id,supplier_bill_id,paid_by,cash_session_id,paid_at,amount_lyd,amount_usd,method)
+    values(b.shop_id,b.id,auth.uid(),session_id,coalesce(paid_at,current_date),amount_lyd,amount_usd,method) returning id into payment_id;
+  return payment_id;
+end;
+$$;
+revoke all on function public.record_supplier_bill_payment(uuid,numeric,numeric,text,date,uuid) from public, anon;
+grant execute on function public.record_supplier_bill_payment(uuid,numeric,numeric,text,date,uuid) to authenticated;
+
+-- Transfers remove stock at send time and add it at receipt time.
+create or replace function public.send_stock_transfer(target_transfer_id uuid)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare t public.stock_transfers%rowtype; ln record; changed_id uuid;
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  select * into t from public.stock_transfers where id=target_transfer_id for update;
+  if not found or t.state<>'draft' then raise exception 'draft transfer not found'; end if;
+  if not public.user_has_shop_permission(t.source_shop_id,'inventory.transfer') then raise exception 'source transfer permission required'; end if;
+  if not exists(select 1 from public.shops s1 join public.shops s2 on s2.id=t.destination_shop_id
+      where s1.id=t.source_shop_id and s1.company_id=t.company_id and s2.company_id=t.company_id
+        and s1.warehouse_id=t.source_warehouse_id and s2.warehouse_id=t.destination_warehouse_id) then
+    raise exception 'transfer shops and warehouses do not match';
+  end if;
+  if not exists(select 1 from public.stock_transfer_lines where transfer_id=t.id) then raise exception 'transfer needs at least one line'; end if;
+  for ln in select stl.variant_id, stl.quantity, pv.unit, p.company_id from public.stock_transfer_lines stl join public.product_variants pv on pv.id=stl.variant_id join public.products p on p.id=pv.product_id where stl.transfer_id=t.id order by stl.id loop
+    if ln.company_id<>t.company_id then raise exception 'transfer variant belongs to another company'; end if;
+    if ln.unit='piece' and ln.quantity<>trunc(ln.quantity) then raise exception 'piece quantity must be whole'; end if;
+    changed_id:=null;
+    update public.stock_levels set quantity=quantity-ln.quantity, updated_at=now()
+      where warehouse_id=t.source_warehouse_id and variant_id=ln.variant_id and quantity>=ln.quantity returning variant_id into changed_id;
+    if changed_id is null then raise exception 'insufficient source stock for variant %',ln.variant_id; end if;
+    insert into public.stock_movements(company_id,shop_id,warehouse_id,variant_id,movement_type,quantity_delta,reference_type,reference_id,actor_id)
+      values(t.company_id,t.source_shop_id,t.source_warehouse_id,ln.variant_id,'transfer_out',-ln.quantity,'stock_transfer',t.id,auth.uid());
+  end loop;
+  update public.stock_transfers set state='in_transit',sent_by=auth.uid(),sent_at=now() where id=t.id;
+end;
+$$;
+revoke all on function public.send_stock_transfer(uuid) from public, anon;
+grant execute on function public.send_stock_transfer(uuid) to authenticated;
+
+create or replace function public.receive_stock_transfer(target_transfer_id uuid)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare t public.stock_transfers%rowtype; ln record;
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  select * into t from public.stock_transfers where id=target_transfer_id for update;
+  if not found or t.state<>'in_transit' then raise exception 'in-transit transfer not found'; end if;
+  if not public.user_has_shop_permission(t.destination_shop_id,'inventory.transfer') then raise exception 'destination transfer permission required'; end if;
+  for ln in select stl.variant_id, stl.quantity, pv.unit, p.company_id from public.stock_transfer_lines stl join public.product_variants pv on pv.id=stl.variant_id join public.products p on p.id=pv.product_id where stl.transfer_id=t.id order by stl.id loop
+    if ln.company_id<>t.company_id then raise exception 'transfer variant belongs to another company'; end if;
+    if ln.unit='piece' and ln.quantity<>trunc(ln.quantity) then raise exception 'piece quantity must be whole'; end if;
+    insert into public.stock_levels(warehouse_id,variant_id,quantity) values(t.destination_warehouse_id,ln.variant_id,ln.quantity)
+      on conflict (warehouse_id,variant_id) do update set quantity=public.stock_levels.quantity+excluded.quantity,updated_at=now();
+    insert into public.stock_movements(company_id,shop_id,warehouse_id,variant_id,movement_type,quantity_delta,reference_type,reference_id,actor_id)
+      values(t.company_id,t.destination_shop_id,t.destination_warehouse_id,ln.variant_id,'transfer_in',ln.quantity,'stock_transfer',t.id,auth.uid());
+  end loop;
+  update public.stock_transfers set state='received',received_by=auth.uid(),received_at=now() where id=t.id;
+end;
+$$;
+revoke all on function public.receive_stock_transfer(uuid) from public, anon;
+grant execute on function public.receive_stock_transfer(uuid) to authenticated;
+
+-- Close and reconcile the session's cash and card totals from recorded operations.
+create or replace function public.close_cash_session(target_session_id uuid, p_counted_cash_lyd numeric, p_counted_card_lyd numeric, p_counted_cash_usd numeric, p_counted_card_usd numeric)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare cs public.cash_sessions%rowtype; cash_in_lyd numeric(12,2); cash_out_lyd numeric(12,2); card_in_lyd numeric(12,2); card_out_lyd numeric(12,2); cash_in_usd numeric(12,2); card_in_usd numeric(12,2); cash_expected_lyd numeric(12,2); card_expected_lyd numeric(12,2); cash_expected_usd numeric(12,2); card_expected_usd numeric(12,2);
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  select * into cs from public.cash_sessions where id=target_session_id for update;
+  if not found or cs.state<>'open' then raise exception 'open cash session not found'; end if;
+  if not public.user_has_shop_permission(cs.shop_id,'cash.close') then raise exception 'cash close permission required'; end if;
+  if p_counted_cash_lyd is null or p_counted_card_lyd is null or p_counted_cash_usd is null or p_counted_card_usd is null or least(p_counted_cash_lyd,p_counted_card_lyd,p_counted_cash_usd,p_counted_card_usd)<0 then
+    raise exception 'enter non-negative counted totals for LYD and USD cash and card';
+  end if;
+  select coalesce(sum(amount_lyd) filter(where method='cash'),0), coalesce(sum(amount_lyd) filter(where method='card'),0)
+    into cash_in_lyd,card_in_lyd from public.customer_payments where cash_session_id=cs.id;
+  select coalesce(sum(amount_lyd) filter(where method='cash'),0), coalesce(sum(amount_lyd) filter(where method='card'),0)
+    into cash_out_lyd,card_out_lyd from public.expenses where cash_session_id=cs.id;
+  select cash_out_lyd+coalesce(sum(amount_lyd) filter(where method='cash'),0),card_out_lyd+coalesce(sum(amount_lyd) filter(where method='card'),0),
+    coalesce(sum(amount_usd) filter(where method='cash'),0),coalesce(sum(amount_usd) filter(where method='card'),0)
+    into cash_out_lyd,card_out_lyd,cash_in_usd,card_in_usd from public.supplier_bill_payments where cash_session_id=cs.id;
+  cash_expected_lyd:=cs.opening_cash_lyd+cash_in_lyd-cash_out_lyd;
+  card_expected_lyd:=cs.opening_card_lyd+card_in_lyd-card_out_lyd;
+  cash_expected_usd:=cs.opening_cash_usd+cash_in_usd;
+  card_expected_usd:=cs.opening_card_usd+card_in_usd;
+  update public.cash_sessions set state='closed',closed_by=auth.uid(),closed_at=now(),counted_cash_lyd=p_counted_cash_lyd,
+    counted_card_lyd=p_counted_card_lyd,counted_cash_usd=p_counted_cash_usd,counted_card_usd=p_counted_card_usd,
+    difference_lyd=p_counted_cash_lyd-cash_expected_lyd,card_difference_lyd=p_counted_card_lyd-card_expected_lyd,
+    cash_difference_usd=p_counted_cash_usd-cash_expected_usd,card_difference_usd=p_counted_card_usd-card_expected_usd where id=cs.id;
+  return jsonb_build_object('expected_cash_lyd',cash_expected_lyd,'counted_cash_lyd',p_counted_cash_lyd,'cash_difference_lyd',p_counted_cash_lyd-cash_expected_lyd,
+    'expected_card_lyd',card_expected_lyd,'counted_card_lyd',p_counted_card_lyd,'card_difference_lyd',p_counted_card_lyd-card_expected_lyd,
+    'expected_cash_usd',cash_expected_usd,'counted_cash_usd',p_counted_cash_usd,'cash_difference_usd',p_counted_cash_usd-cash_expected_usd,
+    'expected_card_usd',card_expected_usd,'counted_card_usd',p_counted_card_usd,'card_difference_usd',p_counted_card_usd-card_expected_usd);
+end;
+$$;
+revoke all on function public.close_cash_session(uuid,numeric,numeric,numeric,numeric) from public, anon;
+grant execute on function public.close_cash_session(uuid,numeric,numeric,numeric,numeric) to authenticated;
 
 -- Keep audit entries append-only for browser roles.
 revoke update, delete on public.audit_events from authenticated;
