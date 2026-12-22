@@ -54,9 +54,9 @@ window.AlnoorDemo = {
     { id: 'JM-0927', customer: 'مريم فرج', customerId: 'c3', store: 'jmail1', saleDate: '2026-12-19', total: 320, paid: 100, payments: [{ amount: 100, date: '2026-12-21', method: 'نقد' }] }
   ],
   customers: [
-    { id: 'c1', name: 'سالم علي', phone: '091-000-1001', area: 'طرابلس', store: 'tripoli', termDays: 30, notes: 'عميل أقمشة ستائر', status: 'active' },
-    { id: 'c2', name: 'هدى مفتاح', phone: '092-000-2002', area: 'صبراتة', store: 'sabrata', termDays: 14, notes: '', status: 'active' },
-    { id: 'c3', name: 'مريم فرج', phone: '094-000-3003', area: 'الجميل', store: 'jmail1', termDays: 0, notes: '', status: 'active' }
+    { id: 'c1', name: 'سالم علي', phone: '091-000-1001', area: 'طرابلس', store: 'tripoli', marketer: 'مسوق تجريبي 1', termDays: 30, notes: 'عميل أقمشة ستائر', status: 'active' },
+    { id: 'c2', name: 'هدى مفتاح', phone: '092-000-2002', area: 'صبراتة', store: 'sabrata', marketer: 'مسوق تجريبي 2', termDays: 14, notes: '', status: 'active' },
+    { id: 'c3', name: 'مريم فرج', phone: '094-000-3003', area: 'الجميل', store: 'jmail1', marketer: 'مسوق تجريبي 1', termDays: 0, notes: '', status: 'active' }
   ],
   dailyReceipts: [],
   cashRegisters: { tripoli: { open: true, opening: 300, openedAt: '2026-12-22 09:00', employee: 'محمد سالم' } },
@@ -64,6 +64,7 @@ window.AlnoorDemo = {
   cashSessions: [],
   expenseCategories: ['نقل وتوصيل', 'مصاريف لوجستية', 'صيانة'],
   transfers: [],
+  intershopCashSettlements: [],
   suppliers: [
     { id: 'sup1', name: 'مؤسسة الهدى للنسيج', phone: '091-000-4100', city: 'طرابلس', store: 'tripoli', notes: '', active: true },
     { id: 'sup2', name: 'شركة ألوان المتوسط', phone: '092-000-5200', city: 'مصراتة', store: 'sabrata', notes: '', active: true }

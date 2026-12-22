@@ -27,3 +27,5 @@ body.pos-workspace .pos-head{padding-bottom:15px;border-bottom:1px solid var(--l
 .invoice-line{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #f1ece7;font-size:11px}
 .invoice-line small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
 .invoice-line b{white-space:nowrap}
+
+.report-product-tools{display:flex;gap:8px;align-items:center;margin-bottom:8px}.report-product-tools input{flex:1;min-width:160px}.report-product-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px;max-height:230px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:8px;padding:8px}.report-product-list label{display:flex;align-items:center;gap:8px;padding:7px;border-radius:6px;cursor:pointer}.report-product-list label:hover{background:#f7f3ed}.report-product-list input{width:18px;height:18px;accent-color:#612742}.report-product-list label[hidden]{display:none}@media(max-width:700px){.report-product-tools{flex-wrap:wrap}.report-product-tools input{flex-basis:100%}}

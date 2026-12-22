@@ -78,11 +78,13 @@ create table public.customers (
   phone text,
   area text,
   payment_term_days integer not null default 0 check (payment_term_days >= 0),
+  marketer_user_id uuid references public.employee_profiles(user_id),
   notes text,
   archived_at timestamptz,
   created_at timestamptz not null default now()
 );
 create index customers_shop_name_idx on public.customers(shop_id, name);
+create index customers_shop_marketer_idx on public.customers(shop_id, marketer_user_id);
 
 create table public.products (
   id uuid primary key default gen_random_uuid(),
@@ -193,6 +195,9 @@ create table public.invoice_lines (
   line_total_lyd numeric(12,2) not null check (line_total_lyd >= 0)
 );
 
+create index invoice_lines_invoice_idx on public.invoice_lines(invoice_id);
+create index invoice_lines_variant_idx on public.invoice_lines(variant_id);
+
 create table public.customer_payments (
   id uuid primary key default gen_random_uuid(),
   invoice_id uuid not null references public.invoices(id) on delete restrict,
@@ -282,9 +287,13 @@ create table public.stock_transfers (
   created_at timestamptz not null default now(),
   sent_at timestamptz,
   received_at timestamptz,
+  value_lyd numeric(14,2) not null default 0 check (value_lyd >= 0),
   check (source_warehouse_id <> destination_warehouse_id),
   check (source_shop_id <> destination_shop_id)
 );
+
+create index stock_transfers_source_date_idx on public.stock_transfers(source_shop_id, created_at desc);
+create index stock_transfers_destination_date_idx on public.stock_transfers(destination_shop_id, created_at desc);
 
 create table public.stock_transfer_lines (
   id uuid primary key default gen_random_uuid(),
@@ -292,6 +301,22 @@ create table public.stock_transfer_lines (
   variant_id uuid not null references public.product_variants(id),
   quantity numeric(14,1) not null check (quantity > 0)
 );
+
+create table public.intershop_cash_settlements (
+  id uuid primary key default gen_random_uuid(),
+  transfer_id uuid not null references public.stock_transfers(id) on delete restrict,
+  source_shop_id uuid not null references public.shops(id),
+  destination_shop_id uuid not null references public.shops(id),
+  source_cash_session_id uuid not null references public.cash_sessions(id),
+  destination_cash_session_id uuid not null references public.cash_sessions(id),
+  paid_by uuid not null references auth.users(id),
+  paid_at date not null default current_date,
+  amount_lyd numeric(14,2) not null check (amount_lyd > 0),
+  created_at timestamptz not null default now(),
+  check (source_shop_id <> destination_shop_id)
+);
+create index intershop_settlements_source_session_idx on public.intershop_cash_settlements(source_cash_session_id);
+create index intershop_settlements_destination_session_idx on public.intershop_cash_settlements(destination_cash_session_id);
 
 create table public.return_requests (
   id uuid primary key default gen_random_uuid(),
@@ -398,7 +423,7 @@ for each row execute function public.add_session_opener();
 do $$
 declare t text;
 begin
-  foreach t in array array['companies','company_memberships','warehouses','shops','shop_memberships','employee_profiles','pos_devices','customers','products','product_variants','stock_levels','stock_movements','cash_sessions','cash_session_members','invoices','invoice_lines','customer_payments','expense_categories','expenses','suppliers','supplier_bills','supplier_bill_payments','stock_transfers','stock_transfer_lines','return_requests','audit_events'] loop
+  foreach t in array array['companies','company_memberships','warehouses','shops','shop_memberships','employee_profiles','pos_devices','customers','products','product_variants','stock_levels','stock_movements','cash_sessions','cash_session_members','invoices','invoice_lines','customer_payments','expense_categories','expenses','suppliers','supplier_bills','supplier_bill_payments','stock_transfers','stock_transfer_lines','intershop_cash_settlements','return_requests','audit_events'] loop
     execute format('alter table public.%I enable row level security', t);
   end loop;
 end $$;
@@ -421,7 +446,7 @@ create policy pos_devices_shop_read on public.pos_devices for select to authenti
 create policy pos_devices_manage on public.pos_devices for all to authenticated using (public.user_has_shop_permission(shop_id,'shop.settings')) with check (public.user_has_shop_permission(shop_id,'shop.settings'));
 
 create policy customers_shop_read on public.customers for select to authenticated using (public.user_has_shop_access(shop_id));
-create policy customers_shop_manage on public.customers for all to authenticated using (public.user_has_shop_permission(shop_id,'customer.manage')) with check (public.user_has_shop_permission(shop_id,'customer.manage'));
+create policy customers_shop_manage on public.customers for all to authenticated using (public.user_has_shop_permission(shop_id,'customer.manage')) with check (public.user_has_shop_permission(shop_id,'customer.manage') and (marketer_user_id is null or exists(select 1 from public.shop_memberships sm where sm.shop_id=customers.shop_id and sm.user_id=customers.marketer_user_id and sm.active)));
 create policy products_company_read on public.products for select to authenticated using (public.user_has_company_access(company_id));
 create policy products_company_manage on public.products for all to authenticated using (public.user_is_company_executive(company_id)) with check (public.user_is_company_executive(company_id));
 create policy variants_company_read on public.product_variants for select to authenticated using (exists(select 1 from public.products p where p.id = product_id and public.user_has_company_access(p.company_id)));
@@ -458,6 +483,7 @@ create policy supplier_payments_read on public.supplier_bill_payments for select
 create policy supplier_payments_create on public.supplier_bill_payments for insert to authenticated with check (false);
 
 create policy transfers_shop_read on public.stock_transfers for select to authenticated using (public.user_has_shop_access(source_shop_id) and public.user_has_shop_access(destination_shop_id));
+create policy intershop_cash_read on public.intershop_cash_settlements for select to authenticated using (public.user_has_shop_access(source_shop_id) and public.user_has_shop_access(destination_shop_id));
 create policy transfers_create on public.stock_transfers for insert to authenticated with check (state='draft' and public.user_has_shop_permission(source_shop_id,'inventory.transfer') and public.user_has_shop_permission(destination_shop_id,'inventory.transfer') and created_by = auth.uid());
 create policy transfers_update on public.stock_transfers for update to authenticated using (public.user_has_shop_permission(source_shop_id,'inventory.transfer') and public.user_has_shop_permission(destination_shop_id,'inventory.transfer')) with check (public.user_has_shop_permission(source_shop_id,'inventory.transfer') and public.user_has_shop_permission(destination_shop_id,'inventory.transfer'));
 create policy transfer_lines_read on public.stock_transfer_lines for select to authenticated using (exists(select 1 from public.stock_transfers t where t.id = transfer_id and public.user_has_shop_access(t.source_shop_id) and public.user_has_shop_access(t.destination_shop_id)));
@@ -580,6 +606,7 @@ revoke insert, update, delete on public.customer_payments from authenticated;
 revoke insert, update, delete on public.supplier_bill_payments from authenticated;
 revoke insert, update, delete on public.stock_levels from authenticated;
 revoke update, delete on public.stock_transfers from authenticated;
+revoke insert, update, delete on public.intershop_cash_settlements from authenticated;
 revoke update, delete on public.return_requests from authenticated;
 revoke update on public.cash_sessions from authenticated;
 revoke execute on function public.user_has_company_access(uuid) from public, anon;
@@ -605,8 +632,8 @@ begin
     where cs.id=session_id and cs.shop_id=b.shop_id and cs.state='open' and cm.user_id=auth.uid()) then
     raise exception 'cash or card supplier payment requires an authorized open shop session';
   end if;
-  select coalesce(sum(amount_lyd),0),coalesce(sum(amount_usd),0) into paid_lyd,paid_usd
-    from public.supplier_bill_payments where supplier_bill_id=b.id;
+  select coalesce(sum(sbp.amount_lyd),0),coalesce(sum(sbp.amount_usd),0) into paid_lyd,paid_usd
+    from public.supplier_bill_payments sbp where sbp.supplier_bill_id=b.id;
   if paid_lyd+amount_lyd>b.total_lyd or paid_usd+amount_usd>b.total_usd then raise exception 'payment exceeds supplier bill balance'; end if;
   insert into public.supplier_bill_payments(shop_id,supplier_bill_id,paid_by,cash_session_id,paid_at,amount_lyd,amount_usd,method)
     values(b.shop_id,b.id,auth.uid(),session_id,coalesce(paid_at,current_date),amount_lyd,amount_usd,method) returning id into payment_id;
@@ -669,6 +696,28 @@ $$;
 revoke all on function public.receive_stock_transfer(uuid) from public, anon;
 grant execute on function public.receive_stock_transfer(uuid) to authenticated;
 
+-- Cash paid for an intershop stock transfer is booked in both shop sessions.
+create or replace function public.record_transfer_cash_payment(target_transfer_id uuid, amount_lyd numeric, paid_at date, source_session_id uuid, destination_session_id uuid)
+returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
+declare t public.stock_transfers%rowtype; paid_total numeric(14,2); settlement_id uuid;
+begin
+  if auth.uid() is null then raise exception 'authentication required'; end if;
+  select * into t from public.stock_transfers where id=target_transfer_id for update;
+  if not found or t.state not in ('in_transit','received') then raise exception 'sent transfer not found'; end if;
+  if not public.user_has_shop_permission(t.source_shop_id,'inventory.transfer') or not public.user_has_shop_permission(t.destination_shop_id,'inventory.transfer') then raise exception 'transfer settlement permission required in both shops'; end if;
+  if amount_lyd<=0 then raise exception 'payment must be positive'; end if;
+  if not exists(select 1 from public.cash_sessions cs join public.cash_session_members cm on cm.session_id=cs.id where cs.id=source_session_id and cs.shop_id=t.source_shop_id and cs.state='open' and cm.user_id=auth.uid()) then raise exception 'employee must be authorized on source shop cash session'; end if;
+  if not exists(select 1 from public.cash_sessions cs join public.cash_session_members cm on cm.session_id=cs.id where cs.id=destination_session_id and cs.shop_id=t.destination_shop_id and cs.state='open' and cm.user_id=auth.uid()) then raise exception 'employee must be authorized on destination shop cash session'; end if;
+  select coalesce(sum(ics.amount_lyd),0) into paid_total from public.intershop_cash_settlements ics where ics.transfer_id=t.id;
+  if paid_total+amount_lyd>t.value_lyd then raise exception 'payment exceeds transfer value'; end if;
+  insert into public.intershop_cash_settlements(transfer_id,source_shop_id,destination_shop_id,source_cash_session_id,destination_cash_session_id,paid_by,paid_at,amount_lyd)
+    values(t.id,t.source_shop_id,t.destination_shop_id,source_session_id,destination_session_id,auth.uid(),coalesce(paid_at,current_date),amount_lyd) returning id into settlement_id;
+  return settlement_id;
+end;
+$$;
+revoke all on function public.record_transfer_cash_payment(uuid,numeric,date,uuid,uuid) from public, anon;
+grant execute on function public.record_transfer_cash_payment(uuid,numeric,date,uuid,uuid) to authenticated;
+
 -- Close and reconcile the session's cash and card totals from recorded operations.
 create or replace function public.close_cash_session(target_session_id uuid, p_counted_cash_lyd numeric, p_counted_card_lyd numeric, p_counted_cash_usd numeric, p_counted_card_usd numeric)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
@@ -683,9 +732,10 @@ begin
   end if;
   select coalesce(sum(amount_lyd) filter(where method='cash'),0), coalesce(sum(amount_lyd) filter(where method='card'),0)
     into cash_in_lyd,card_in_lyd from public.customer_payments where cash_session_id=cs.id;
+  select cash_in_lyd+coalesce(sum(amount_lyd),0) into cash_in_lyd from public.intershop_cash_settlements where source_cash_session_id=cs.id;
   select coalesce(sum(amount_lyd) filter(where method='cash'),0), coalesce(sum(amount_lyd) filter(where method='card'),0)
     into cash_out_lyd,card_out_lyd from public.expenses where cash_session_id=cs.id;
-  select cash_out_lyd+coalesce(sum(amount_lyd) filter(where method='cash'),0),card_out_lyd+coalesce(sum(amount_lyd) filter(where method='card'),0),
+  select cash_out_lyd+coalesce((select sum(amount_lyd) from public.intershop_cash_settlements where destination_cash_session_id=cs.id),0)+coalesce(sum(amount_lyd) filter(where method='cash'),0),card_out_lyd+coalesce(sum(amount_lyd) filter(where method='card'),0),
     coalesce(sum(amount_usd) filter(where method='cash'),0),coalesce(sum(amount_usd) filter(where method='card'),0)
     into cash_out_lyd,card_out_lyd,cash_in_usd,card_in_usd from public.supplier_bill_payments where cash_session_id=cs.id;
   cash_expected_lyd:=cs.opening_cash_lyd+cash_in_lyd-cash_out_lyd;
