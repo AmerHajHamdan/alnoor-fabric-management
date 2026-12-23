@@ -6,7 +6,7 @@
   <title>النور للأقمشة | إدارة الفروع</title>
   <link rel="stylesheet" href="styles.css">
 </head><body class="auth-required">
-<section class="auth-gate" id="auth-gate" aria-labelledby="auth-title"><div class="auth-card"><div class="brand auth-brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div><h1 id="auth-title">تسجيل الدخول</h1><p>استخدم حساب Supabase الذي أعدّته الإدارة.</p><form id="auth-form"><label class="auth-field">البريد الإلكتروني<input id="auth-email" type="email" autocomplete="username" required></label><label class="auth-field">كلمة المرور<input id="auth-password" type="password" autocomplete="current-password" required></label><button class="primary-btn" id="auth-submit" type="submit">دخول</button><div class="auth-message" id="auth-message" role="status"></div></form></div></section>
+<section class="auth-gate" id="auth-gate" aria-labelledby="auth-title"><div class="auth-card"><div class="brand auth-brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div><h1 id="auth-title">تسجيل الدخول</h1><p id="auth-hint">أدخل رقم الموظف ورمزك. تستخدم الإدارة البريد وكلمة المرور.</p><form id="auth-form"><label class="auth-field">رقم الموظف أو البريد<input id="auth-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><label class="auth-field">الرمز أو كلمة المرور<input id="auth-password" type="password" autocomplete="current-password" required></label><button class="primary-btn" id="auth-submit" type="submit">دخول</button><div class="auth-message" id="auth-message" role="status"></div></form></div></section>
 
 <div class="shell">
   <aside class="side">
@@ -24,7 +24,7 @@
       <button data-page="الموظفون والرواتب"><i>♙</i>الموظفون والرواتب</button>
       <button data-page="الفروع والمخازن"><i>⌂</i>الفروع والمخازن</button>
     </nav></div>
-    <div class="side-foot">مساحة الشركة<div class="user"><div class="avatar">م</div><div><b>محمد سالم</b><br><small>مدير تنفيذي</small></div></div></div>
+    <div class="side-foot">مساحة الشركة<div class="user"><div class="avatar" id="user-avatar">ن</div><div><b id="user-name">—</b><br><small id="user-role"></small></div></div></div>
   </aside>
   <main class="main">
     <header class="topbar"><div class="crumb"><button class="icon-btn mobile-menu" aria-label="القائمة">☰</button>الرئيسية　/　<strong>نظرة عامة</strong></div><div class="top-actions"><select class="branch" id="branch"><option value="all">كل المحلات</option></select><button class="icon-btn" title="الإشعارات">♧</button></div></header>
@@ -49,5 +49,6 @@
 </div><div class="toast" id="toast"></div>
 <script src="demo-data.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
 <script src="supabase-startup.js"></script>
+<script src="employees.js"></script>
 </body>
 </html>

@@ -8,6 +8,9 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, 
 window.AlnoorSupabase = db;
 let appStarted = false;
 
+// Employee numbers sign in through an internal address that never receives mail.
+const signInEmail = login => /^[0-9]{2,8}$/.test(login) ? `emp-${login}@staff.alnoor.invalid` : login;
+
 function showAuthMessage(message, isError = true) {
   const output = document.getElementById('auth-message');
   output.textContent = message;
@@ -23,15 +26,21 @@ async function loadCompanyData(user) {
     .limit(1)
     .maybeSingle();
   if (membershipResult.error) throw membershipResult.error;
-  if (!membershipResult.data) throw new Error('هذا الحساب غير مربوط بشركة النور بعد. اطلب من الإدارة تفعيل عضويتك.');
+  const profileResult = await db.from('employee_profiles').select('company_id,full_name,active').eq('user_id', user.id).maybeSingle();
+  if (profileResult.error) throw profileResult.error;
+  const membership = membershipResult.data;
+  const profile = profileResult.data;
+  if (!membership && !profile) throw new Error('هذا الحساب غير مربوط بشركة النور بعد. اطلب من الإدارة تفعيل عضويتك.');
+  if (!membership && !profile.active) throw new Error('هذا الحساب موقوف. راجع الإدارة.');
 
-  const companyId = membershipResult.data.company_id;
+  const companyId = membership?.company_id || profile.company_id;
   const [shopsResult, warehousesResult] = await Promise.all([
     db.from('shops').select('id,name,city,warehouse_id,active').eq('company_id', companyId).order('name'),
     db.from('warehouses').select('id,name,city,active').eq('company_id', companyId).order('name')
   ]);
   if (shopsResult.error) throw shopsResult.error;
   if (warehousesResult.error) throw warehousesResult.error;
+  if (!membership && !shopsResult.data.length) throw new Error('حسابك غير مرتبط بأي محل. راجع الإدارة.');
 
   const demo = window.AlnoorDemo;
   demo.shops.splice(0, demo.shops.length, ...shopsResult.data.map(shop => ({
@@ -51,7 +60,7 @@ async function loadCompanyData(user) {
   for (const key of Object.keys(demo.dashboard)) delete demo.dashboard[key];
   demo.dashboard.all = ['بيانات فروع النور من Supabase', '0', '0', '0'];
   for (const shop of demo.shops) demo.dashboard[shop.id] = [`${shop.name} — بيانات الفروع متصلة`, '0', '0', '0'];
-  window.AlnoorLiveContext = { userId: user.id, companyId, role: membershipResult.data.role };
+  window.AlnoorLiveContext = { userId: user.id, companyId, role: membership?.role || 'employee', name: profile?.full_name || user.email };
 }
 
 function renderConnectedHome() {
@@ -67,11 +76,53 @@ function showPrototypeNotice() {
   if (document.querySelector('.live-connection-notice')) return;
   const notice = document.createElement('div');
   notice.className = 'live-connection-notice';
-  notice.textContent = 'المتصل بقاعدة البيانات: تسجيل الدخول وقراءة المحلات وملفات العملاء فقط. البيع والفواتير والتحصيل والمخزون والصندوق والتحويلات والموردون والتقارير وتعديل المحلات ما زالت تجريبية في هذا المتصفح؛ لا تسجل فيها معاملات فعلية.';
+  const context = window.AlnoorLiveContext;
+  const roleName = { executive: 'مدير تنفيذي', accountant: 'محاسب الشركة', employee: 'موظف' }[context.role];
+  document.getElementById('user-name').textContent = context.name;
+  document.getElementById('user-role').textContent = roleName;
+  document.getElementById('user-avatar').textContent = context.name.slice(0, 1);
+  notice.innerHTML = `<div class="live-user"><b>${escapeLiveText(context.name)} · ${roleName}</b><button class="secondary-btn" id="sign-out">تسجيل الخروج</button></div><span></span>`;
+  notice.querySelector('#sign-out').onclick = async () => { await db.auth.signOut({ scope: 'local' }); window.location.reload(); };
+  notice.querySelector('span').textContent = 'المتصل بقاعدة البيانات: الدخول والمحلات والعملاء والموظفون وصلاحياتهم فقط. البيع والفواتير والتحصيل والمخزون والصندوق والتحويلات والموردون والتقارير والرواتب وتعديل المحلات ما زالت تجريبية في هذا المتصفح؛ لا تسجل فيها معاملات فعلية.';
   document.querySelector('.main')?.prepend(notice);
 }
 
+const isWeakPin = pin => !/^[0-9]{6,12}$/.test(pin) || /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
+
+// Management knows the temporary code, so the employee replaces it before entering.
+function showPinChange() {
+  const form = document.getElementById('auth-form');
+  document.getElementById('auth-title').textContent = 'اختر رمزك الخاص';
+  document.getElementById('auth-hint').textContent = 'الرمز الحالي مؤقت. اختر رمزًا جديدًا لا يعرفه غيرك.';
+  const field = (id, label) => `<label class="auth-field">${label}<input id="${id}" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" required></label>`;
+  const change = document.createElement('form');
+  change.innerHTML = `${field('pin-new', 'الرمز الجديد (6 إلى 12 رقمًا)')}${field('pin-repeat', 'أعد كتابة الرمز')}<button class="primary-btn" type="submit">حفظ والدخول</button><div class="auth-message" id="auth-message" role="status"></div>`;
+  form.replaceWith(change);
+  change.onsubmit = async event => {
+    event.preventDefault();
+    const pin = document.getElementById('pin-new').value;
+    if (isWeakPin(pin)) return showAuthMessage('استخدم 6 إلى 12 رقمًا، وتجنب التكرار والتسلسل.');
+    if (pin !== document.getElementById('pin-repeat').value) return showAuthMessage('الرمزان غير متطابقين.');
+    const button = change.querySelector('button');
+    button.disabled = true;
+    const { data, error } = await db.auth.updateUser({ password: pin, data: { must_change_pin: false } });
+    if (error) {
+      button.disabled = false;
+      return showAuthMessage(error.code === 'same_password' ? 'اختر رمزًا مختلفًا عن الرمز المؤقت.' : `تعذر حفظ الرمز: ${error.message}`);
+    }
+    try { await startApp(data.user); } catch (loadError) { button.disabled = false; showAuthMessage(loadError.message); }
+  };
+}
+
+function signInErrorText(error) {
+  if (error.code === 'email_not_confirmed') return 'البريد غير مؤكد. راجع الإدارة.';
+  if (error.status === 429) return 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.';
+  if (error.code === 'invalid_credentials' || error.status === 400) return 'الرقم أو الرمز غير صحيح. نسيت الرمز؟ اطلب من الإدارة إعادة ضبطه.';
+  return 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.';
+}
+
 async function startApp(user) {
+  if (user.user_metadata?.must_change_pin) return showPinChange();
   await loadCompanyData(user);
   renderConnectedHome();
   document.body.classList.remove('auth-required');
@@ -92,11 +143,11 @@ document.getElementById('auth-form').addEventListener('submit', async event => {
   button.disabled = true;
   showAuthMessage('جارٍ التحقق من الحساب…', false);
   const { data, error } = await db.auth.signInWithPassword({
-    email: document.getElementById('auth-email').value.trim(),
+    email: signInEmail(document.getElementById('auth-email').value.trim()),
     password: document.getElementById('auth-password').value
   });
   if (error) {
-    showAuthMessage('تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.');
+    showAuthMessage(signInErrorText(error));
     button.disabled = false;
     return;
   }

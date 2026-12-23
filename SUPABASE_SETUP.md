@@ -28,9 +28,18 @@ No customer information or real shop transactions are stored in this repository.
 
 ## Browser integration status
 
-- Connected: Supabase sign-in, shop/warehouse reads, and customer files.
+- Connected: Supabase sign-in, shop/warehouse reads, customer files, and employees with their shops and permissions.
 - Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
 - A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
-- Known gap: sign-in and the `shops_read` policy both require a `company_memberships` row, whose roles are only `executive` and `accountant`. Employees who only have a shop membership cannot sign in yet.
+- Employees sign in with a number and a numeric code. Only company executives add employees, set shops, roles and permission exceptions, suspend accounts or reset codes. Changes are recorded in `audit_events`.
+
+### Enabling employee sign-in (once per project)
+
+1. Run `supabase-002-employee-access.sql` in the SQL Editor.
+2. Create an Edge Function named exactly `manage-employee` from `supabase/functions/manage-employee/index.ts`, and leave JWT verification on. Its keys are provided by Supabase; do not paste any.
+3. In Authentication settings, turn off public sign-ups. Accounts are created by the function only.
+
+Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
+
 - Not connected for live use: sales, invoice collection, inventory changes, cash sessions, supplier payments, transfers, returns, payroll and operational reports.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.

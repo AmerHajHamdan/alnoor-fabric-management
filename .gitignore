@@ -8,3 +8,12 @@
 !/demo-data.js
 !/تصميم_النظام_الأولي.md
 !/README.md
+!/supabase-startup.js
+!/employees.js
+!/SUPABASE_SETUP.md
+!/supabase-initial-schema.sql
+!/supabase-002-employee-access.sql
+!/supabase/
+!/supabase/functions/
+!/supabase/functions/manage-employee/
+!/supabase/functions/manage-employee/index.ts
