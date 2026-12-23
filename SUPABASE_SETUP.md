@@ -12,7 +12,7 @@ This file contains the first PostgreSQL schema migration for Alnoor. It is a dev
 
 ## Before connecting the POS
 
-The app connects sign-in, shop/warehouse reads and customer files. Every transactional screen is demo-only and stores its data in the browser. Do not use the project for live sales or balances.
+The app connects sign-in, shop/warehouse reads, customer files, employees and stock. Every sales, cash and transfer screen is demo-only and stores its data in the browser. Do not use the project for live sales or balances.
 
 The first migration restricts direct browser writes to stock balances and customer payments. It provides `post_sale_invoice` to validate and post a draft sale, deduct stock, record stock movements and include immediate payment entries atomically. `record_customer_payment` applies a later payment to the original posted invoice and checks its remaining balance within the selected open shop session. Supplier payments now validate the outstanding balance independently in LYD and USD. Transfer send/receive, paired intershop cash payment and cash-session close are also implemented as server procedures. Closing totals reconcile cash and card amounts by currency without converting LYD and USD; current customer receipts and expenses are LYD, while supplier payments preserve both currencies. Return approval/refund, user provisioning, and browser integration still need implementation before production use.
 
@@ -28,10 +28,14 @@ No customer information or real shop transactions are stored in this repository.
 
 ## Browser integration status
 
-- Connected: Supabase sign-in, shop/warehouse reads, customer files, and employees with their shops and permissions.
+- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, and items, colours and stock quantities.
 - Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
 - A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
 - Employees sign in with a number and a numeric code. Only company executives add employees, set shops, roles and permission exceptions, suspend accounts or reset codes. Changes are recorded in `audit_events`.
+
+### Enabling stock (once per project)
+
+Run `supabase-003-inventory.sql` in the SQL Editor after `supabase-002-employee-access.sql`. Management defines items, colours and prices. Management, shop managers and assistants enter quantities for their own warehouse through `record_stock_entry` (permission `inventory.adjust`); every active employee may read quantities in all warehouses. POS sales and transfers are still demo and do not change these quantities.
 
 ### Enabling employee sign-in (once per project)
 
@@ -41,5 +45,5 @@ No customer information or real shop transactions are stored in this repository.
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
-- Not connected for live use: sales, invoice collection, inventory changes, cash sessions, supplier payments, transfers, returns, payroll and operational reports.
+- Not connected for live use: sales, invoice collection, cash sessions, supplier payments, transfers, returns, payroll and operational reports.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.

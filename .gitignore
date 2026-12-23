@@ -10,9 +10,11 @@
 !/README.md
 !/supabase-startup.js
 !/employees.js
+!/inventory.js
 !/SUPABASE_SETUP.md
 !/supabase-initial-schema.sql
 !/supabase-002-employee-access.sql
+!/supabase-003-inventory.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/
