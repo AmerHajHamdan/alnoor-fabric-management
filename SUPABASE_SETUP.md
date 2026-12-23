@@ -12,7 +12,7 @@ This file contains the first PostgreSQL schema migration for Alnoor. It is a dev
 
 ## Before connecting the POS
 
-The app currently uses local browser storage. Do not point it at a live business database yet. Sale posting, customer collection, supplier payments, transfer send/receive and cash-session close procedures are drafted here, but need to be applied and reviewed in a disposable Supabase project. Return approval/refunds, authentication, employee onboarding, permission editing and browser integration remain to be implemented.
+The app connects sign-in, shop/warehouse reads and customer files. Every transactional screen is demo-only and stores its data in the browser. Do not use the project for live sales or balances.
 
 The first migration restricts direct browser writes to stock balances and customer payments. It provides `post_sale_invoice` to validate and post a draft sale, deduct stock, record stock movements and include immediate payment entries atomically. `record_customer_payment` applies a later payment to the original posted invoice and checks its remaining balance within the selected open shop session. Supplier payments now validate the outstanding balance independently in LYD and USD. Transfer send/receive, paired intershop cash payment and cash-session close are also implemented as server procedures. Closing totals reconcile cash and card amounts by currency without converting LYD and USD; current customer receipts and expenses are LYD, while supplier payments preserve both currencies. Return approval/refund, user provisioning, and browser integration still need implementation before production use.
 
@@ -24,4 +24,13 @@ The first migration restricts direct browser writes to stock balances and custom
 4. Configure the browser with only the project URL and publishable/anon key, protected by RLS. Never place a service-role or secret key in browser code or GitHub.
 5. Seed only fictional development records until access rules and transaction flows have been verified.
 
-No project URL, key, customer information or real shop transactions are stored in this repository.
+No customer information or real shop transactions are stored in this repository.
+
+## Browser integration status
+
+- Connected: Supabase sign-in, shop/warehouse reads, and customer files.
+- Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
+- A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
+- Known gap: sign-in and the `shops_read` policy both require a `company_memberships` row, whose roles are only `executive` and `accountant`. Employees who only have a shop membership cannot sign in yet.
+- Not connected for live use: sales, invoice collection, inventory changes, cash sessions, supplier payments, transfers, returns, payroll and operational reports.
+- The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.
