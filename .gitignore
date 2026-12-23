@@ -17,6 +17,7 @@
 !/supabase-002-employee-access.sql
 !/supabase-003-inventory.sql
 !/supabase-004-sales-cash.sql
+!/supabase-005-returns.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/

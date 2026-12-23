@@ -28,7 +28,7 @@ No customer information or real shop transactions are stored in this repository.
 
 ## Browser integration status
 
-- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, cash sessions and expenses.
+- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, returns, cash sessions and expenses.
 - Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
 - A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
 - Employees sign in with a number and a numeric code. Only company executives add employees, set shops, roles and permission exceptions, suspend accounts or reset codes. Changes are recorded in `audit_events`.
@@ -41,6 +41,10 @@ Run `supabase-003-inventory.sql` in the SQL Editor after `supabase-002-employee-
 
 Run `supabase-004-sales-cash.sql` in the SQL Editor after `supabase-003-inventory.sql`. The browser can no longer write invoices, payments, expenses or sessions directly; it calls `open_cash_session`, `authorize_session_member`, `record_sale`, `record_collection`, `record_expense` and `close_cash_session`. Prices, invoice numbers and dates (Libya time) are set by the database, and a repeated request is recorded once. Whoever opens a session is on it; a manager adds others (`cash.authorize`). `sale.discount` is on for everyone who sells and can be refused per employee. The supplier-payment and transfer-payment functions are closed until their screens are connected. Sessions and invoices do not record a POS device yet.
 
+### Enabling returns (once per project)
+
+Run `supabase-005-returns.sql` in the SQL Editor after `supabase-004-sales-cash.sql`, and before publishing the matching `sales.js`. Anyone with `return.request` (cashiers included) asks for a return on an invoice through `request_return`; `return.approve` (manager, assistant, management) decides it through `decide_return`. One approval puts the goods back in the shop's warehouse, lowers what the customer owes on that invoice first, and refunds only the rest from the shop's open session. The invoice discount is shared over the goods. Balances: due = `total_lyd - returned_lyd - (payments - refunded_lyd)`.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
@@ -49,5 +53,5 @@ Run `supabase-004-sales-cash.sql` in the SQL Editor after `supabase-003-inventor
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
-- Not connected for live use: supplier payments, transfers, returns, payroll and operational reports.
+- Not connected for live use: supplier payments, transfers, payroll and operational reports.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.

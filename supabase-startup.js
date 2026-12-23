@@ -69,7 +69,7 @@ function renderConnectedHome() {
   const warehouses = window.AlnoorDemo.warehouses;
   const sharedCount = new Map();
   for (const shop of shops) sharedCount.set(shop.warehouseId, (sharedCount.get(shop.warehouseId) || 0) + 1);
-  page.innerHTML = `<div class="heading"><div><h1 id="welcome">أهلًا بك في النور للأقمشة</h1><p id="shop-label">المحلات والمخازن متصلة بقاعدة البيانات</p></div><div class="date-pill">Supabase · اتصال ناجح</div></div><div class="stats"><article class="card stat"><div class="stat-head"><span>مبيعات اليوم</span></div><div class="stat-value" id="sales">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">بما فيها البيع على الحساب</div></article><article class="card stat"><div class="stat-head"><span>مقبوض اليوم نقدًا</span></div><div class="stat-value" id="cash">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">يشمل تحصيل الفواتير السابقة</div></article><article class="card stat"><div class="stat-head"><span>مقبوض اليوم بالبطاقة</span></div><div class="stat-value" id="card">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">يشمل تحصيل الفواتير السابقة</div></article><article class="card stat"><div class="stat-head"><span>المحلات المتصلة</span></div><div class="stat-value">${shops.length}</div><div class="stat-note">محلات الشركة الفعالة</div></article></div><section class="card panel"><div class="panel-head"><div><h2>محلات النور</h2><span class="subtle">مقروءة مباشرة من Supabase</span></div></div><div class="rows">${shops.map(shop => { const warehouse = warehouses.find(item => item.id === shop.warehouseId); return `<div class="branch-row"><div class="branch-symbol">⌂</div><div class="branch-info"><b>${shop.name}</b><small>${warehouse?.name || 'مخزن غير محدد'}${sharedCount.get(shop.warehouseId) > 1 ? ' · مخزن مشترك' : ''}</small></div><span class="status">متصل</span></div>`; }).join('') || '<div class="empty-cart">لا توجد محلات مفعلة</div>'}</div><div class="hint">العملاء والموظفون والمخزون والبيع والتحصيل والصندوق متصلة بقاعدة Supabase. التحويلات والموردون والتقارير ما زالت تجريبية؛ لا تستخدمها لتسجيل معاملات فعلية.</div></section>`;
+  page.innerHTML = `<div class="heading"><div><h1 id="welcome">أهلًا بك في النور للأقمشة</h1><p id="shop-label">المحلات والمخازن متصلة بقاعدة البيانات</p></div><div class="date-pill">Supabase · اتصال ناجح</div></div><div class="stats"><article class="card stat"><div class="stat-head"><span>مبيعات اليوم</span></div><div class="stat-value" id="sales">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">تشمل البيع على الحساب، بعد خصم المرتجعات</div></article><article class="card stat"><div class="stat-head"><span>مقبوض اليوم نقدًا</span></div><div class="stat-value" id="cash">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">يشمل تحصيل الفواتير السابقة، بعد خصم المردود</div></article><article class="card stat"><div class="stat-head"><span>مقبوض اليوم بالبطاقة</span></div><div class="stat-value" id="card">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">يشمل تحصيل الفواتير السابقة، بعد خصم المردود</div></article><article class="card stat"><div class="stat-head"><span>المحلات المتصلة</span></div><div class="stat-value">${shops.length}</div><div class="stat-note">محلات الشركة الفعالة</div></article></div><section class="card panel"><div class="panel-head"><div><h2>محلات النور</h2><span class="subtle">مقروءة مباشرة من Supabase</span></div></div><div class="rows">${shops.map(shop => { const warehouse = warehouses.find(item => item.id === shop.warehouseId); return `<div class="branch-row"><div class="branch-symbol">⌂</div><div class="branch-info"><b>${shop.name}</b><small>${warehouse?.name || 'مخزن غير محدد'}${sharedCount.get(shop.warehouseId) > 1 ? ' · مخزن مشترك' : ''}</small></div><span class="status">متصل</span></div>`; }).join('') || '<div class="empty-cart">لا توجد محلات مفعلة</div>'}</div><div class="hint">العملاء والموظفون والمخزون والبيع والتحصيل والمرتجعات والصندوق متصلة بقاعدة Supabase. التحويلات والموردون والتقارير ما زالت تجريبية؛ لا تستخدمها لتسجيل معاملات فعلية.</div></section>`;
   window.loadHomeTotals?.();
 }
 
@@ -84,7 +84,7 @@ function showPrototypeNotice() {
   document.getElementById('user-avatar').textContent = context.name.slice(0, 1);
   notice.innerHTML = `<div class="live-user"><b>${escapeLiveText(context.name)} · ${roleName}</b><button class="secondary-btn" id="sign-out">تسجيل الخروج</button></div><span></span>`;
   notice.querySelector('#sign-out').onclick = async () => { await db.auth.signOut({ scope: 'local' }); window.location.reload(); };
-  notice.querySelector('span').textContent = 'المتصل بقاعدة البيانات: الدخول والمحلات والعملاء والموظفون وصلاحياتهم والأصناف والمخزون والبيع والفواتير والتحصيل والصندوق والمصاريف. التحويلات والمرتجعات والموردون والتقارير والرواتب وتعديل المحلات ما زالت تجريبية في هذا المتصفح؛ لا تسجل فيها معاملات فعلية.';
+  notice.querySelector('span').textContent = 'المتصل بقاعدة البيانات: الدخول والمحلات والعملاء والموظفون وصلاحياتهم والأصناف والمخزون والبيع والفواتير والتحصيل والمرتجعات والصندوق والمصاريف. التحويلات والموردون والتقارير والرواتب وتعديل المحلات ما زالت تجريبية في هذا المتصفح؛ لا تسجل فيها معاملات فعلية.';
   document.querySelector('.main')?.prepend(notice);
 }
 
@@ -229,7 +229,7 @@ window.renderLiveCustomers = async function ({ posWorkspace = false } = {}) {
       const [writable, rows, invoices, payments, employees, members] = await Promise.all([
         shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'customer.manage' }),
         fetchAllRows(() => db.from('customers').select(CUSTOMER_COLUMNS).in('shop_id', shopIds).order('name').order('id')),
-        fetchAllRows(() => db.from('invoices').select('id,invoice_number,customer_id,sale_date,total_lyd').in('shop_id', shopIds).eq('state', 'posted').order('sale_date', { ascending: false }).order('id')),
+        fetchAllRows(() => db.from('invoices').select('id,invoice_number,customer_id,sale_date,total_lyd,returned_lyd,refunded_lyd').in('shop_id', shopIds).eq('state', 'posted').order('sale_date', { ascending: false }).order('id')),
         fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd').in('shop_id', shopIds).order('id')),
         fetchAllRows(() => db.from('employee_profiles').select('user_id,full_name,active').eq('company_id', window.AlnoorLiveContext.companyId).order('full_name').order('user_id')),
         fetchAllRows(() => db.from('shop_memberships').select('shop_id,user_id').in('shop_id', shopIds).eq('active', true).order('shop_id').order('user_id'))
@@ -299,8 +299,8 @@ function liveMarketer(customer) {
 
 function liveCustomerTotals(customerId) {
   const invoices = liveCustomerState.invoices.filter(invoice => invoice.customer_id === customerId).map(invoice => {
-    const total = toCents(invoice.total_lyd);
-    const paid = liveCustomerState.paidByInvoice.get(invoice.id) || 0;
+    const total = toCents(invoice.total_lyd) - toCents(invoice.returned_lyd);
+    const paid = (liveCustomerState.paidByInvoice.get(invoice.id) || 0) - toCents(invoice.refunded_lyd);
     return { ...invoice, total, paid, status: paid >= total ? 'مدفوعة' : paid ? 'مدفوعة جزئيًا' : 'مستحقة' };
   });
   const total = invoices.reduce((sum, invoice) => sum + invoice.total, 0);
