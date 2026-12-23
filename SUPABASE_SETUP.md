@@ -12,7 +12,7 @@ This file contains the first PostgreSQL schema migration for Alnoor. It is a dev
 
 ## Before connecting the POS
 
-The app connects sign-in, shop/warehouse reads, customer files, employees and stock. Every sales, cash and transfer screen is demo-only and stores its data in the browser. Do not use the project for live sales or balances.
+The app connects sign-in, shop/warehouse reads, customer files, employees and stock. The supplier, report and payroll screens are demo-only and store their data in the browser. Do not use the project for live sales or balances.
 
 The first migration restricts direct browser writes to stock balances and customer payments. It provides `post_sale_invoice` to validate and post a draft sale, deduct stock, record stock movements and include immediate payment entries atomically. `record_customer_payment` applies a later payment to the original posted invoice and checks its remaining balance within the selected open shop session. Supplier payments now validate the outstanding balance independently in LYD and USD. Transfer send/receive, paired intershop cash payment and cash-session close are also implemented as server procedures. Closing totals reconcile cash and card amounts by currency without converting LYD and USD; current customer receipts and expenses are LYD, while supplier payments preserve both currencies. Return approval/refund, user provisioning, and browser integration still need implementation before production use.
 
@@ -28,7 +28,7 @@ No customer information or real shop transactions are stored in this repository.
 
 ## Browser integration status
 
-- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, returns, cash sessions and expenses.
+- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, returns, transfers, cash sessions and expenses.
 - Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
 - A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
 - Employees sign in with a number and a numeric code. Only company executives add employees, set shops, roles and permission exceptions, suspend accounts or reset codes. Changes are recorded in `audit_events`.
@@ -45,6 +45,10 @@ Run `supabase-004-sales-cash.sql` in the SQL Editor after `supabase-003-inventor
 
 Run `supabase-005-returns.sql` in the SQL Editor after `supabase-004-sales-cash.sql`, and before publishing the matching `sales.js`. Anyone with `return.request` (cashiers included) asks for a return on an invoice through `request_return`; `return.approve` (manager, assistant, management) decides it through `decide_return`. One approval puts the goods back in the shop's warehouse, lowers what the customer owes on that invoice first, and refunds only the rest from the shop's open session. The invoice discount is shared over the goods. Balances: due = `total_lyd - returned_lyd - (payments - refunded_lyd)`.
 
+### Enabling transfers (once per project)
+
+Run `supabase-006-transfers.sql` in the SQL Editor after `supabase-005-returns.sql`, and before publishing the matching `transfers.js` and `sales.js`. All writes need `inventory.transfer` (manager, assistant, management). `send_transfer` takes the goods out of the source warehouse at once; `receive_transfer`, by the destination shop, records what arrived of every line and adds only that; `cancel_transfer`, by the source shop, returns the goods while the transfer is neither received nor paid. `record_transfer_payment` is recorded by the source shop, which takes the cash, and books it in both shops' open sessions together. A shortage does not change the agreed value. Shops sharing a warehouse cannot transfer to each other. The unused draft, send, receive and payment functions of the first schema are removed.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
@@ -53,5 +57,5 @@ Run `supabase-005-returns.sql` in the SQL Editor after `supabase-004-sales-cash.
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
-- Not connected for live use: supplier payments, transfers, payroll and operational reports.
+- Not connected for live use: supplier payments, payroll and operational reports.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.
