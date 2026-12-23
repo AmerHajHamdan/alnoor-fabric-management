@@ -28,14 +28,18 @@ No customer information or real shop transactions are stored in this repository.
 
 ## Browser integration status
 
-- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, and items, colours and stock quantities.
+- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, cash sessions and expenses.
 - Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
 - A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
 - Employees sign in with a number and a numeric code. Only company executives add employees, set shops, roles and permission exceptions, suspend accounts or reset codes. Changes are recorded in `audit_events`.
 
 ### Enabling stock (once per project)
 
-Run `supabase-003-inventory.sql` in the SQL Editor after `supabase-002-employee-access.sql`. Management defines items, colours and prices. Management, shop managers and assistants enter quantities for their own warehouse through `record_stock_entry` (permission `inventory.adjust`); every active employee may read quantities in all warehouses. POS sales and transfers are still demo and do not change these quantities.
+Run `supabase-003-inventory.sql` in the SQL Editor after `supabase-002-employee-access.sql`. Management defines items, colours and prices. Management, shop managers and assistants enter quantities for their own warehouse through `record_stock_entry` (permission `inventory.adjust`); every active employee may read quantities in all warehouses. POS sales deduct from these quantities; transfers are still demo.
+
+### Enabling sales and cash (once per project)
+
+Run `supabase-004-sales-cash.sql` in the SQL Editor after `supabase-003-inventory.sql`. The browser can no longer write invoices, payments, expenses or sessions directly; it calls `open_cash_session`, `authorize_session_member`, `record_sale`, `record_collection`, `record_expense` and `close_cash_session`. Prices, invoice numbers and dates (Libya time) are set by the database, and a repeated request is recorded once. Whoever opens a session is on it; a manager adds others (`cash.authorize`). `sale.discount` is on for everyone who sells and can be refused per employee. The supplier-payment and transfer-payment functions are closed until their screens are connected. Sessions and invoices do not record a POS device yet.
 
 ### Enabling employee sign-in (once per project)
 
@@ -45,5 +49,5 @@ Run `supabase-003-inventory.sql` in the SQL Editor after `supabase-002-employee-
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
-- Not connected for live use: sales, invoice collection, cash sessions, supplier payments, transfers, returns, payroll and operational reports.
+- Not connected for live use: supplier payments, transfers, returns, payroll and operational reports.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.

@@ -1,7 +1,7 @@
 // ---- Employees (live, management only) ----
 const EMPLOYEE_ROLES = { cashier: 'كاشير / موظف', shop_manager: 'مدير محل', assistant_manager: 'مساعد مدير', accountant: 'محاسب' };
 const EMPLOYEE_PERMISSIONS = {
-  'pos.sell': 'البيع', 'invoice.collect': 'تحصيل الفواتير', 'invoice.edit': 'تعديل الفواتير', 'cash.open': 'فتح الصندوق', 'cash.close': 'إقفال الصندوق',
+  'pos.sell': 'البيع', 'sale.discount': 'الخصم عند البيع', 'invoice.collect': 'تحصيل الفواتير', 'invoice.edit': 'تعديل الفواتير', 'cash.open': 'فتح الصندوق', 'cash.close': 'إقفال الصندوق',
   'cash.authorize': 'تخويل الموظفين على الصندوق', 'expense.create': 'تسجيل مصروف', 'expense.manage': 'إدارة المصاريف', 'customer.manage': 'إدارة العملاء',
   'inventory.transfer': 'تحويل المخزون', 'inventory.adjust': 'إدخال المخزون وجرده', 'return.request': 'طلب مرتجع', 'return.approve': 'اعتماد المرتجع', 'supplier.manage': 'إدارة الموردين',
   'reports.view': 'عرض التقارير', 'shop.settings': 'إعدادات المحل', 'payroll.view': 'عرض الرواتب', 'payroll.edit': 'تعديل الرواتب'

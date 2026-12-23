@@ -35,3 +35,5 @@ body.auth-required .shell{display:none}.auth-gate{min-height:100vh;display:none;
 .auth-brand b{color:#fff}.live-user{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}.live-user button{padding:6px 10px;font-size:11px}
 #inventory-table th:first-child,#inventory-table td:first-child{position:sticky;right:0;background:#fffdfa}
 .customer-grid>.card{min-width:0}
+
+.sale-amount{display:flex;gap:6px}.sale-amount input{flex:1;min-width:0}.sale-amount button{padding:6px 9px;font-size:11px;white-space:nowrap}.pos-toolbar{flex-wrap:wrap}.cash-totals.two{grid-template-columns:1fr 1fr}.session-dot.closed{background:#a7a0a2}.pos-panel h3{font-size:13px;margin:14px 0 4px}.primary-btn:disabled{opacity:.5;cursor:not-allowed}.pos-grid>.card,.invoice-grid>.card,.cash-grid>.card{min-width:0}

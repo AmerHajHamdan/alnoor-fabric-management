@@ -1,0 +1,571 @@
+// ---- Cash sessions, sales, invoices and collections (live) ----
+const PAYMENT_LABELS = { cash: 'نقدًا', card: 'بطاقة', bank_transfer: 'حوالة بنكية' };
+const SALES_ERRORS = {
+  'no open session': 'الصندوق مغلق. افتح الصندوق أولًا.',
+  'not authorized on session': 'لست مضافًا إلى جلسة الصندوق المفتوحة. اطلب من مدير المحل إضافتك من شاشة الصندوق.',
+  'session already open': 'الصندوق مفتوح من قبل في هذا المحل.',
+  'shop is not active': 'المحل موقوف.',
+  'invalid amount': 'أدخل مبلغًا صحيحًا، بمنزلتين عشريتين على الأكثر.',
+  'invalid payment': 'أدخل مبلغًا أكبر من صفر، بمنزلتين عشريتين على الأكثر.',
+  'invalid quantity': 'الكمية غير صحيحة. المتر يقبل منزلة عشرية واحدة، والقطعة أعدادًا صحيحة.',
+  'invalid discount': 'الخصم أكبر من قيمة الأصناف.',
+  'discount not allowed': 'لا تملك صلاحية الخصم.',
+  'price changed': 'تغيّر سعر أحد الأصناف. راجع الإجمالي الجديد والدفع ثم احفظ مرة أخرى.',
+  'insufficient stock': 'الكمية المطلوبة أكبر من المتوفر الآن. راجع كميات الفاتورة.',
+  'item is not active': 'أحد الأصناف أُوقف. احذفه من الفاتورة.',
+  'item has no price': 'أحد الأصناف بلا سعر. تحدده الإدارة من شاشة المخزون.',
+  'customer not in shop': 'العميل غير متاح في هذا المحل.',
+  'customer required': 'اختر العميل لتسجيل المتبقي على حسابه.',
+  'payment exceeds balance': 'المبلغ أكبر من المتبقي على الفاتورة.',
+  'expense details required': 'اكتب تفاصيل المصروف.',
+  'invalid category': 'هذا التصنيف لم يعد متاحًا.',
+  'employee is not active in this shop': 'هذا الموظف غير نشط في المحل.'
+};
+const SALE_CART_KEY = 'alnoor-sale-cart-v1';
+const emptySaleCart = shopId => ({ userId: window.AlnoorLiveContext?.userId, shopId, items: [], customerId: '', amounts: {}, pending: null });
+let salesRequest = 0;
+let saleCart = null;
+let saleData = null;
+let cashData = null;
+let invoiceState = { rows: [], filter: 'unpaid', selectedId: null, posWorkspace: false };
+
+const salesShops = () => window.AlnoorDemo.shops.filter(shop => shop.active);
+// Selling and cash belong to one shop, so "all shops" falls back to the first one; the page shows which.
+function salesShop() {
+  const branch = document.getElementById('branch');
+  const shop = salesShops().find(row => row.id === branch.value) || salesShops()[0];
+  if (shop) branch.value = shop.id;
+  return shop;
+}
+const westernDigits = text => String(text).trim().replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit)).replace('٫', '.');
+// Returns whole hundredths, or null when the text is not an amount.
+function readCents(id) {
+  const text = westernDigits(document.getElementById(id).value) || '0';
+  return /^\d{1,7}(\.\d{1,2})?$/.test(text) ? toCents(text) : null;
+}
+const moneyText = cents => `${formatCents(cents)} د.ل`;
+const timeText = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const staffName = (staff, userId) => userId === window.AlnoorLiveContext.userId ? window.AlnoorLiveContext.name : staff.get(userId) || 'الإدارة';
+
+function salesErrorText(error) {
+  if (SALES_ERRORS[error?.message]) return SALES_ERRORS[error.message];
+  if (error?.code === '42501') return 'لا تملك صلاحية تنفيذ هذه العملية.';
+  if (error?.code === '23505') return 'هذا الاسم مستخدم من قبل.';
+  if (!error?.code) return 'انقطع الاتصال. تحقق من الإنترنت ثم حاول مرة أخرى.';
+  return error.message;
+}
+
+function showSalesMessage(text = '') {
+  const message = document.getElementById('sales-message');
+  if (!message) return;
+  message.textContent = text;
+  message.hidden = !text;
+}
+
+async function callSales(name, values) {
+  const { data, error } = await db.rpc(name, values);
+  if (error) throw error;
+  return data;
+}
+
+// Sends one operation. Without an answer from the server the form stays locked, so that the
+// retry carries the same values and request id and can never be recorded twice.
+async function sendSalesForm(button, name, values, reload, done) {
+  const fields = button.closest('[data-form]').querySelectorAll('input,select,button');
+  const label = button.dataset.label || (button.dataset.label = button.textContent);
+  const send = async () => {
+    const request = salesRequest;
+    fields.forEach(field => { field.disabled = true; });
+    showSalesMessage();
+    let result;
+    try {
+      result = await callSales(name, values);
+    } catch (error) {
+      if (request !== salesRequest || !button.isConnected) return;
+      const unsure = !error.code;
+      if (!unsure && /session/.test(error.message)) { await reload(); showSalesMessage(salesErrorText(error)); return; }
+      fields.forEach(field => { field.disabled = unsure; });
+      button.disabled = false;
+      button.textContent = unsure ? 'إعادة المحاولة' : label;
+      if (unsure) button.onclick = send;
+      else button.onclick = button.originalClick;
+      showSalesMessage(unsure ? 'انقطع الاتصال قبل وصول الرد. اضغط «إعادة المحاولة»؛ لن تُسجّل العملية مرتين.' : salesErrorText(error));
+      return;
+    }
+    if (request !== salesRequest || !button.isConnected) return;
+    await reload();
+    showSalesMessage(done(result));
+  };
+  button.originalClick ||= button.onclick;
+  await send();
+}
+
+async function loadOpenSession(shopId) {
+  const { data, error } = await db.from('cash_sessions').select('id,opened_by,opened_at').eq('shop_id', shopId).eq('state', 'open').maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const members = await fetchAllRows(() => db.from('cash_session_members').select('user_id').eq('session_id', data.id).order('user_id'));
+  return { ...data, members: members.map(row => row.user_id), joined: members.some(row => row.user_id === window.AlnoorLiveContext.userId) };
+}
+
+async function loadStaff() {
+  const rows = await fetchAllRows(() => db.from('employee_profiles').select('user_id,full_name').eq('company_id', window.AlnoorLiveContext.companyId).order('user_id'));
+  return new Map(rows.map(row => [row.user_id, row.full_name]));
+}
+
+const mayInShop = (shopId, code) => callSales('user_has_shop_permission', { target_shop_id: shopId, permission_code: code });
+const openNavPage = name => document.querySelector(`[data-page="${name}"]`)?.click();
+const shopPicker = shopId => `<select class="branch" id="sales-shop" aria-label="المحل">${salesShops().map(shop => `<option value="${shop.id}" ${shop.id === shopId ? 'selected' : ''}>${escapeLiveText(shop.name)}</option>`).join('')}</select>`;
+function bindShopPicker() {
+  document.getElementById('sales-shop').onchange = event => {
+    const branch = document.getElementById('branch');
+    branch.value = event.target.value;
+    branch.dispatchEvent(new Event('change'));
+  };
+}
+
+document.getElementById('branch').addEventListener('change', () => {
+  if (!window.AlnoorLiveContext) return;
+  if (document.getElementById('sale-items')) window.renderLivePOS();
+  else if (document.getElementById('cash-screen')) window.renderLiveCash({ posWorkspace: cashData?.posWorkspace });
+  else if (document.getElementById('sales-invoice-list')) window.renderLiveInvoices({ posWorkspace: invoiceState.posWorkspace });
+  else if (document.getElementById('sales')) window.loadHomeTotals();
+});
+
+// ---- Point of sale ----
+const saveSaleCart = () => { try { sessionStorage.setItem(SALE_CART_KEY, JSON.stringify(saleCart)); } catch { /* the cart still works without storage */ } };
+function restoreSaleCart(shopId) {
+  if (!saleCart) { try { saleCart = JSON.parse(sessionStorage.getItem(SALE_CART_KEY)); } catch { /* unreadable: start empty */ } }
+  if (!saleCart || saleCart.userId !== window.AlnoorLiveContext.userId || (saleCart.shopId !== shopId && !saleCart.pending)) saleCart = emptySaleCart(shopId);
+}
+const saleLineCents = (variant, tenths) => Math.round(tenths * toCents(variant.price_lyd) / 10);
+const saleStock = variantId => saleData.stock.get(`${saleData.shop.warehouseId}:${variantId}`) || 0;
+const saleSubtotal = () => saleCart.items.reduce((sum, item) => sum + saleLineCents(saleData.variants.get(item.id), item.tenths), 0);
+
+window.renderLivePOS = async function (message = '') {
+  const request = ++salesRequest;
+  let shop = salesShop();
+  if (!shop) { document.querySelector('.page').innerHTML = '<div class="empty-cart">لا يوجد محل متاح لحسابك.</div>'; return; }
+  restoreSaleCart(shop.id);
+  // An unanswered sale must be settled in its own shop first.
+  if (saleCart.pending && saleCart.shopId !== shop.id) {
+    shop = salesShops().find(row => row.id === saleCart.shopId) || shop;
+    document.getElementById('branch').value = shop.id;
+    message = 'توجد فاتورة لم يصل رد حفظها في هذا المحل. اضغط «إعادة المحاولة» أولًا.';
+  }
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>نقطة البيع</h1><p>${escapeLiveText(window.AlnoorLiveContext.name)}</p></div><div class="pos-toolbar">${shopPicker(shop.id)}<button class="secondary-btn" id="sale-customers">العملاء</button><button class="secondary-btn" id="sale-invoices">الفواتير والتحصيل</button><button class="secondary-btn" id="sale-cash">الصندوق</button><button class="primary-btn backend-return" id="sale-home">العودة للخلفية</button></div></div><div class="hint" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="pos-grid"><section class="card pos-panel"><div class="panel-head"><h2>اختيار الأصناف</h2><span class="subtle" id="sale-count"></span></div><input class="search" id="sale-search" aria-label="بحث عن صنف" placeholder="ابحث باسم الصنف أو الكود أو اللون"><div class="product-grid" id="sale-products"></div></section><section class="card pos-panel" id="sale-panel"><div class="cart-head"><h2>الفاتورة الحالية</h2></div><div id="sale-items"></div></section></div>`;
+  bindShopPicker();
+  document.getElementById('sale-home').onclick = () => openNavPage('الرئيسية');
+  document.getElementById('sale-customers').onclick = () => window.renderLiveCustomers({ posWorkspace: true });
+  document.getElementById('sale-invoices').onclick = () => window.renderLiveInvoices({ posWorkspace: true });
+  document.getElementById('sale-cash').onclick = () => window.renderLiveCash({ posWorkspace: true });
+  showSalesMessage(message);
+  try {
+    const [products, variants, stock, customers, session, maySell, mayDiscount] = await Promise.all([
+      fetchAllRows(() => db.from('products').select('id,code,name').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
+      fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
+      fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
+      fetchAllRows(() => db.from('customers').select('id,name,phone,archived_at').eq('shop_id', shop.id).order('name').order('id')),
+      loadOpenSession(shop.id),
+      mayInShop(shop.id, 'pos.sell'),
+      mayInShop(shop.id, 'sale.discount')
+    ]);
+    if (request !== salesRequest || !document.getElementById('sale-items')) return;
+    const byProduct = new Map(products.map(product => [product.id, { ...product, colors: [] }]));
+    const known = variants.filter(variant => byProduct.has(variant.product_id)).sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
+    for (const variant of known) byProduct.get(variant.product_id).colors.push(variant);
+    saleData = { shop, session, maySell, mayDiscount, products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
+  } catch (error) {
+    if (request !== salesRequest || !document.getElementById('sale-items')) return;
+    document.getElementById('sale-session').textContent = `تعذر تحميل نقطة البيع. ${salesErrorText(error)}`;
+    return;
+  }
+  const missing = saleCart.items.filter(item => !saleData.variants.has(item.id));
+  if (missing.length && !saleCart.pending) {
+    saleCart.items = saleCart.items.filter(item => saleData.variants.has(item.id));
+    showSalesMessage('حُذف من الفاتورة صنف أوقفته الإدارة. راجع الإجمالي.');
+  }
+  if (!saleData.customers.some(customer => customer.id === saleCart.customerId) && !saleCart.pending) saleCart.customerId = '';
+  document.getElementById('sale-session').textContent = saleBlockReason() || `الصندوق مفتوح منذ ${timeText(saleData.session.opened_at)}`;
+  document.getElementById('sale-search').oninput = drawSaleProducts;
+  drawSaleProducts();
+  drawSaleCart();
+};
+
+function saleBlockReason() {
+  if (!saleData.maySell) return 'لا تملك صلاحية البيع في هذا المحل.';
+  if (!saleData.session) return SALES_ERRORS['no open session'];
+  if (!saleData.session.joined) return SALES_ERRORS['not authorized on session'];
+  return '';
+}
+
+function drawSaleProducts() {
+  const query = westernDigits(document.getElementById('sale-search').value).toLowerCase();
+  const rows = saleData.products.filter(product => `${product.code} ${product.name} ${product.colors.map(color => `${color.color_code} ${color.color_name}`).join(' ')}`.toLowerCase().includes(query));
+  const shown = rows.slice(0, 60);
+  document.getElementById('sale-count').textContent = shown.length < rows.length ? `أول ${shown.length} من ${rows.length}، ابحث لتضييق القائمة` : `العدد: ${rows.length}`;
+  const box = document.getElementById('sale-products');
+  box.innerHTML = shown.map(product => {
+    const unit = product.colors[0].unit;
+    const prices = product.colors.map(color => toCents(color.price_lyd));
+    const low = Math.min(...prices);
+    const total = product.colors.reduce((sum, color) => sum + saleStock(color.id), 0);
+    return `<button class="product" data-product="${product.id}"><small>${escapeLiveText(product.code)} · الألوان: ${product.colors.length}</small><b>${escapeLiveText(product.name)}</b><small>المتوفر: ${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</small><span class="price">${low === Math.max(...prices) ? '' : 'من '}${moneyText(low)} / ${INVENTORY_UNITS[unit]}</span></button>`;
+  }).join('') || `<div class="empty-cart">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
+  box.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
+    const product = saleData.byProduct.get(button.dataset.product);
+    if (product.colors.length === 1) addSaleItem(product.colors[0]);
+    else openSaleColors(product, button);
+  });
+}
+
+function openSaleColors(product, opener) {
+  const warehouses = window.AlnoorDemo.warehouses.filter(row => row.active || row.id === saleData.shop.warehouseId).sort((a, b) => (b.id === saleData.shop.warehouseId) - (a.id === saleData.shop.warehouseId));
+  const mark = id => id === saleData.shop.warehouseId ? 'class="current-store"' : '';
+  const modal = document.createElement('div');
+  modal.className = 'variant-modal';
+  modal.innerHTML = `<section class="variant-box" role="dialog" aria-modal="true" aria-label="ألوان ${escapeLiveText(product.name)}"><div class="variant-title"><div><h2>${escapeLiveText(product.code)} - ${escapeLiveText(product.name)}</h2><p>اختر اللون. العمود المظلل هو مخزن محلك، والبقية للاطلاع.</p></div><button class="secondary-btn" data-close>إغلاق</button></div><div class="variant-table"><table><thead><tr><th>اللون</th><th></th><th>السعر</th>${warehouses.map(row => `<th ${mark(row.id)}>${escapeLiveText(row.name)}</th>`).join('')}</tr></thead><tbody>${product.colors.map(color => `<tr><td><b>${escapeLiveText(color.color_code)}</b> ${escapeLiveText(color.color_name)}</td><td><button class="variant-pick" data-color="${color.id}" aria-label="إضافة اللون ${escapeLiveText(color.color_code)}" ${saleStock(color.id) > 0 ? '' : 'disabled'}>${saleStock(color.id) > 0 ? 'إضافة' : 'نفد'}</button></td><td>${formatCents(toCents(color.price_lyd))}</td>${warehouses.map(row => `<td ${mark(row.id)}>${formatQuantity(saleData.stock.get(`${row.id}:${color.id}`) || 0, color.unit)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+  const close = () => { modal.remove(); if (opener.isConnected) opener.focus(); };
+  modal.onclick = event => { if (event.target === modal || event.target.closest('[data-close]')) close(); };
+  modal.onkeydown = event => { if (event.key === 'Escape') close(); };
+  modal.querySelectorAll('[data-color]').forEach(button => button.onclick = () => { close(); addSaleItem(saleData.variants.get(button.dataset.color)); });
+  // Inside the page, so leaving the screen removes it too.
+  document.querySelector('.page').append(modal);
+  modal.querySelector('[data-close]').focus();
+}
+
+function addSaleItem(variant) {
+  if (saleCart.pending) return showSalesMessage('أكمل حفظ الفاتورة الحالية أولًا.');
+  if (!toCents(variant.price_lyd)) return showSalesMessage(SALES_ERRORS['item has no price']);
+  const item = saleCart.items.find(row => row.id === variant.id);
+  if (item) item.tenths += 10;
+  else saleCart.items.push({ id: variant.id, tenths: 10 });
+  showSalesMessage();
+  drawSaleCart();
+}
+
+function drawSaleCart() {
+  const panel = document.getElementById('sale-panel');
+  const amount = (key, label, fill = true) => `<div class="field"><label for="sale-amount-${key}">${label}</label><div class="sale-amount"><input id="sale-amount-${key}" data-amount="${key}" inputmode="decimal" dir="ltr" placeholder="0" value="${escapeLiveText(saleCart.amounts[key] || '')}">${fill ? `<button class="secondary-btn" data-fill="${key}" aria-label="ضع الباقي ${label}">الباقي</button>` : ''}</div></div>`;
+  const items = saleCart.items.filter(item => saleData.variants.has(item.id)).map(item => {
+    const variant = saleData.variants.get(item.id);
+    const product = saleData.byProduct.get(variant.product_id);
+    return `<div class="cart-item"><div class="cart-item-info"><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_code)} ${escapeLiveText(variant.color_name)}</b><small>${escapeLiveText(product.code)} · ${formatCents(toCents(variant.price_lyd))} د.ل/${INVENTORY_UNITS[variant.unit]} · المتوفر ${formatQuantity(saleStock(item.id), variant.unit)}</small></div><div class="qty"><input aria-label="كمية ${escapeLiveText(product.name)} ${escapeLiveText(variant.color_code)} بوحدة ${INVENTORY_UNITS[variant.unit]}" data-quantity="${item.id}" inputmode="decimal" dir="ltr" value="${formatQuantity(item.tenths, variant.unit)}"><button data-remove="${item.id}" aria-label="حذف ${escapeLiveText(product.name)} ${escapeLiveText(variant.color_code)}">×</button></div><span class="item-sum">${formatCents(saleLineCents(variant, item.tenths))}</span></div>`;
+  }).join('');
+  panel.innerHTML = `<div data-form><div class="cart-head"><h2>الفاتورة الحالية</h2>${saleCart.items.length ? '<button class="secondary-btn" id="sale-clear">مسح</button>' : ''}</div><div id="sale-items">${items || '<div class="empty-cart">اختر صنفًا لإضافته إلى الفاتورة</div>'}</div><div class="field"><label for="sale-customer">العميل (مطلوب للبيع على الحساب)</label><select id="sale-customer"><option value="">بيع مباشر</option>${saleData.customers.map(customer => `<option value="${customer.id}" ${customer.id === saleCart.customerId ? 'selected' : ''}>${escapeLiveText(customer.name)}${customer.phone ? ` · ${escapeLiveText(customer.phone)}` : ''}</option>`).join('')}</select></div>${saleData.mayDiscount ? amount('discount', 'خصم من الفاتورة (د.ل)', false) : ''}<div class="total-row net-row"><span>الصافي</span><strong id="sale-total"></strong></div><div class="pay-grid">${amount('cash', 'نقدًا')}${amount('card', 'بطاقة')}${amount('bank_transfer', 'حوالة بنكية')}${amount('credit', 'على حساب العميل')}</div><div class="hint" id="sale-balance" role="status"></div><button class="primary-btn" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ البيع'}</button></div>`;
+  panel.querySelectorAll('[data-amount]').forEach(input => input.oninput = () => { saleCart.amounts[input.dataset.amount] = input.value; updateSaleBalance(); });
+  panel.querySelectorAll('[data-fill]').forEach(button => button.onclick = () => {
+    const input = document.getElementById(`sale-amount-${button.dataset.fill}`);
+    input.value = '';
+    const { left } = saleBalance();
+    input.value = left > 0 ? formatCents(left) : '';
+    saleCart.amounts[button.dataset.fill] = input.value;
+    updateSaleBalance();
+  });
+  // Updated in place: a redraw here would swallow the tap that follows on another button.
+  panel.querySelectorAll('[data-quantity]').forEach(input => input.oninput = () => {
+    const item = saleCart.items.find(row => row.id === input.dataset.quantity);
+    const variant = saleData.variants.get(item.id);
+    const text = westernDigits(input.value);
+    item.tenths = (variant.unit === 'piece' ? /^\d{1,5}$/ : /^\d{1,5}(\.\d)?$/).test(text) ? toTenths(text) : 0;
+    input.closest('.cart-item').querySelector('.item-sum').textContent = formatCents(saleLineCents(variant, item.tenths));
+    updateSaleBalance();
+  });
+  panel.querySelectorAll('[data-remove]').forEach(button => button.onclick = () => { saleCart.items = saleCart.items.filter(row => row.id !== button.dataset.remove); drawSaleCart(); });
+  document.getElementById('sale-clear')?.addEventListener('click', () => { saleCart = emptySaleCart(saleData.shop.id); showSalesMessage(); drawSaleCart(); });
+  document.getElementById('sale-customer').onchange = event => { saleCart.customerId = event.target.value; updateSaleBalance(); };
+  document.getElementById('sale-save').onclick = saveSale;
+  updateSaleBalance();
+}
+
+function saleBalance() {
+  const read = key => document.getElementById(`sale-amount-${key}`) ? readCents(`sale-amount-${key}`) : 0;
+  const discount = read('discount');
+  const paid = { cash: read('cash'), card: read('card'), bank_transfer: read('bank_transfer'), credit: read('credit') };
+  const valid = discount !== null && Object.values(paid).every(value => value !== null);
+  const net = saleSubtotal() - (discount || 0);
+  return { discount, paid, valid, net, left: net - Object.values(paid).reduce((sum, value) => sum + (value || 0), 0) };
+}
+
+// Draws the totals and says what is still missing; the save button follows the same rule.
+function updateSaleBalance() {
+  saveSaleCart();
+  const save = document.getElementById('sale-save');
+  if (saleCart.pending) {
+    document.querySelectorAll('#sale-panel input,#sale-panel select,#sale-panel button').forEach(field => { field.disabled = field !== save; });
+    document.getElementById('sale-total').textContent = moneyText(toCents(saleCart.pending.p_expected_total));
+    document.getElementById('sale-balance').textContent = 'لم يصل رد حفظ هذه الفاتورة. اضغط «إعادة المحاولة»؛ لن تُسجّل مرتين.';
+    return;
+  }
+  const { paid, valid, net, left } = saleBalance();
+  document.getElementById('sale-total').textContent = moneyText(Math.max(0, net));
+  const over = saleCart.items.find(item => item.tenths > saleStock(item.id));
+  const problem = saleBlockReason()
+    || (!saleCart.items.length && 'أضف صنفًا إلى الفاتورة.')
+    || (saleCart.items.some(item => !item.tenths) && SALES_ERRORS['invalid quantity'])
+    || (over && `كمية اللون ${saleData.variants.get(over.id).color_code} أكبر من المتوفر في مخزن المحل.`)
+    || (!valid && SALES_ERRORS['invalid amount'])
+    || (net < 0 && SALES_ERRORS['invalid discount'])
+    || (left > 0 && `باقي ${moneyText(left)} غير موزع على وسائل الدفع.`)
+    || (left < 0 && `الدفع أكبر من الصافي بمبلغ ${moneyText(-left)}.`)
+    || (paid.credit > 0 && !saleCart.customerId && SALES_ERRORS['customer required']);
+  document.getElementById('sale-balance').textContent = problem || 'مجموع الدفع يطابق الصافي.';
+  save.disabled = Boolean(problem);
+}
+
+async function saveSale() {
+  const request = salesRequest;
+  const save = document.getElementById('sale-save');
+  if (!saleCart.pending) {
+    const { discount, paid, net } = saleBalance();
+    saleCart.pending = {
+      p_shop_id: saleCart.shopId, p_customer_id: saleCart.customerId || null,
+      p_items: saleCart.items.map(item => ({ variant_id: item.id, quantity: item.tenths / 10 })),
+      p_discount: discount / 100,
+      p_payments: ['cash', 'card', 'bank_transfer'].filter(method => paid[method] > 0).map(method => ({ method, amount: paid[method] / 100 })),
+      p_expected_total: net / 100, p_request_id: crypto.randomUUID()
+    };
+    updateSaleBalance();
+  }
+  const pending = saleCart.pending;
+  save.disabled = true;
+  save.textContent = 'جارٍ الحفظ…';
+  showSalesMessage();
+  let sale;
+  try {
+    sale = await callSales('record_sale', pending);
+  } catch (error) {
+    // Any numbered answer means the server refused the sale; no answer means we must ask again.
+    if (error.code) saleCart.pending = null;
+    saveSaleCart();
+    if (request !== salesRequest || !document.getElementById('sale-items')) return;
+    if (error.code) return window.renderLivePOS(salesErrorText(error));
+    drawSaleCart();
+    return;
+  }
+  const credit = toCents(sale.total) - pending.p_payments.reduce((sum, row) => sum + toCents(row.amount), 0);
+  saleCart = emptySaleCart(pending.p_shop_id);
+  saveSaleCart();
+  invoiceState.selectedId = sale.id;
+  if (request !== salesRequest || !document.getElementById('sale-items')) return;
+  await window.renderLivePOS(`حُفظت الفاتورة ${sale.number} بمبلغ ${moneyText(toCents(sale.total))}${credit ? `، منها ${moneyText(credit)} على حساب العميل` : ''}. تجدها في «الفواتير والتحصيل».`);
+}
+
+// ---- Invoices and later collection ----
+window.renderLiveInvoices = async function ({ posWorkspace = false } = {}) {
+  const request = ++salesRequest;
+  invoiceState.posWorkspace = posWorkspace;
+  const branch = document.getElementById('branch').value;
+  const shops = salesShops().filter(shop => branch === 'all' || shop.id === branch);
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الفواتير والتحصيل</h1><p>${branch === 'all' ? 'كل المحلات المتاحة لك' : escapeLiveText(shops[0]?.name)}</p></div><div class="pos-toolbar">${posWorkspace ? '<button class="secondary-btn" id="invoices-pos">العودة لنقطة البيع</button>' : ''}<button class="secondary-btn" id="invoices-home">${posWorkspace ? 'الخلفية' : 'العودة للرئيسية'}</button></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="invoice-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>فواتير البيع</h2><span class="subtle" id="invoice-count">جارٍ التحميل…</span></div><div class="customer-filters"><button class="customer-filter" data-filter="unpaid">غير المدفوعة</button><button class="customer-filter" data-filter="all">الكل</button></div></div><input class="search" id="sales-invoice-search" aria-label="بحث في الفواتير" placeholder="ابحث برقم الفاتورة أو العميل أو التاريخ"><div class="invoice-list" id="sales-invoice-list"></div></section><section class="card pos-panel" id="invoice-detail"><div class="subtle">اختر فاتورة لعرض تفاصيلها.</div></section></div>`;
+  document.getElementById('invoices-home').onclick = () => openNavPage('الرئيسية');
+  document.getElementById('invoices-pos')?.addEventListener('click', () => openNavPage('نقطة البيع'));
+  try {
+    const ids = shops.map(shop => shop.id);
+    const [invoices, payments, customers, staff, collectable] = ids.length ? await Promise.all([
+      fetchAllRows(() => db.from('invoices').select('id,shop_id,invoice_number,customer_id,created_by,sale_date,created_at,subtotal_lyd,discount_lyd,total_lyd').in('shop_id', ids).eq('state', 'posted').order('created_at', { ascending: false }).order('id')),
+      fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,received_by,received_at,created_at,amount_lyd,method').in('shop_id', ids).order('created_at').order('id')),
+      fetchAllRows(() => db.from('customers').select('id,name').in('shop_id', ids).order('id')),
+      loadStaff(),
+      shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'invoice.collect' })
+    ]) : [[], [], [], new Map(), new Set()];
+    if (request !== salesRequest || !document.getElementById('sales-invoice-list')) return;
+    const names = new Map(customers.map(row => [row.id, row.name]));
+    const paidRows = new Map();
+    for (const payment of payments) paidRows.set(payment.invoice_id, [...(paidRows.get(payment.invoice_id) || []), payment]);
+    invoiceState = { ...invoiceState, staff, collectable, rows: invoices.map(invoice => {
+      const rows = paidRows.get(invoice.id) || [];
+      const total = toCents(invoice.total_lyd);
+      return { ...invoice, total, payments: rows, due: total - rows.reduce((sum, row) => sum + toCents(row.amount_lyd), 0), customer: invoice.customer_id ? names.get(invoice.customer_id) || 'عميل' : 'بيع مباشر', shop: shops.find(shop => shop.id === invoice.shop_id) };
+    }) };
+  } catch (error) {
+    if (request !== salesRequest || !document.getElementById('sales-invoice-list')) return;
+    document.getElementById('invoice-count').textContent = 'تعذر تحميل الفواتير.';
+    showSalesMessage(salesErrorText(error));
+    return;
+  }
+  document.querySelectorAll('[data-filter]').forEach(button => button.onclick = () => { invoiceState.filter = button.dataset.filter; drawInvoiceList(); });
+  document.getElementById('sales-invoice-search').oninput = drawInvoiceList;
+  drawInvoiceList();
+  const selected = invoiceState.rows.find(row => row.id === invoiceState.selectedId);
+  if (selected) await drawInvoice(selected);
+};
+
+const invoiceStatus = invoice => invoice.due <= 0 ? 'مدفوعة' : invoice.due < invoice.total ? 'مدفوعة جزئيًا' : 'مستحقة';
+
+function drawInvoiceList() {
+  const query = westernDigits(document.getElementById('sales-invoice-search').value).toLowerCase();
+  const rows = invoiceState.rows.filter(row => (invoiceState.filter === 'all' || row.due > 0) && `${row.invoice_number} ${row.customer} ${row.sale_date} ${row.shop?.name}`.toLowerCase().includes(query));
+  const shown = rows.slice(0, 100);
+  document.querySelectorAll('[data-filter]').forEach(button => button.classList.toggle('active', button.dataset.filter === invoiceState.filter));
+  document.getElementById('invoice-count').textContent = `العدد: ${rows.length} · المتبقي ${moneyText(rows.reduce((sum, row) => sum + row.due, 0))}${shown.length < rows.length ? ` · تظهر أحدث ${shown.length}` : ''}`;
+  const list = document.getElementById('sales-invoice-list');
+  list.innerHTML = shown.map(row => `<button class="invoice-row ${row.id === invoiceState.selectedId ? 'selected' : ''}" data-invoice="${row.id}"><span><b>${escapeLiveText(row.invoice_number)}</b><small>${row.sale_date}</small></span><span><b>${escapeLiveText(row.customer)}</b><small>${escapeLiveText(row.shop?.name)}</small></span><span><small>الإجمالي</small><b>${formatCents(row.total)}</b></span><span><small>المتبقي</small><b class="due-value">${formatCents(row.due)}</b></span><span class="status ${row.due > 0 ? 'due' : ''}">${invoiceStatus(row)}</span></button>`).join('') || `<div class="empty-cart">${invoiceState.rows.length ? 'لا توجد نتائج.' : 'لا توجد فواتير بعد.'}</div>`;
+  list.querySelectorAll('[data-invoice]').forEach(button => button.onclick = () => drawInvoice(invoiceState.rows.find(row => row.id === button.dataset.invoice)));
+}
+
+async function drawInvoice(invoice) {
+  const request = salesRequest;
+  invoiceState.selectedId = invoice.id;
+  showSalesMessage();
+  drawInvoiceList();
+  const panel = document.getElementById('invoice-detail');
+  const current = () => request === salesRequest && panel.isConnected && invoiceState.selectedId === invoice.id;
+  panel.innerHTML = '<div class="subtle">جارٍ التحميل…</div>';
+  const mayCollect = invoice.due > 0 && invoiceState.collectable.has(invoice.shop_id);
+  let lines, session;
+  try {
+    [lines, session] = await Promise.all([
+      fetchAllRows(() => db.from('invoice_lines').select('id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity,unit_price_lyd,line_total_lyd').eq('invoice_id', invoice.id).order('product_code_snapshot').order('color_code_snapshot').order('id')),
+      mayCollect ? loadOpenSession(invoice.shop_id) : null
+    ]);
+  } catch (error) {
+    if (current()) { panel.innerHTML = '<div class="subtle">تعذر تحميل الفاتورة.</div>'; showSalesMessage(salesErrorText(error)); }
+    return;
+  }
+  if (!current()) return;
+  const tile = (label, cents) => `<div><small>${label}</small><b>${moneyText(cents)}</b></div>`;
+  const blocked = mayCollect && (!session ? SALES_ERRORS['no open session'] : !session.joined ? SALES_ERRORS['not authorized on session'] : '');
+  const form = !mayCollect ? '' : blocked ? `<div class="hint">للتحصيل: ${blocked}</div>` : `<div data-form><h3>تحصيل دفعة</h3><div class="field"><label for="collect-amount">المبلغ (د.ل)</label><input id="collect-amount" inputmode="decimal" dir="ltr" value="${formatCents(invoice.due)}"></div><div class="field"><label for="collect-method">طريقة الدفع</label><select id="collect-method">${paymentOptions()}</select></div><button class="primary-btn" id="collect-save">تسجيل الدفعة بتاريخ اليوم</button></div>`;
+  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoice.invoice_number)}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · البائع: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div><div class="invoice-summary">${tile('الإجمالي', invoice.total)}${tile('المقبوض', invoice.total - invoice.due)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${escapeLiveText(line.product_code_snapshot)} - ${escapeLiveText(line.product_name_snapshot)} · ${escapeLiveText(line.color_code_snapshot)} ${escapeLiveText(line.color_name_snapshot)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${PAYMENT_LABELS[payment.method]}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><b>${moneyText(toCents(payment.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
+  const save = document.getElementById('collect-save');
+  if (save) save.onclick = () => {
+    const cents = readCents('collect-amount');
+    if (!cents) return showSalesMessage(SALES_ERRORS['invalid payment']);
+    if (cents > invoice.due) return showSalesMessage(SALES_ERRORS['payment exceeds balance']);
+    sendSalesForm(save, 'record_collection', { p_invoice_id: invoice.id, p_amount: cents / 100, p_method: document.getElementById('collect-method').value, p_request_id: crypto.randomUUID() },
+      () => window.renderLiveInvoices({ posWorkspace: invoiceState.posWorkspace }), () => `سُجّلت دفعة ${moneyText(cents)} على الفاتورة ${invoice.invoice_number}.`);
+  };
+}
+
+const paymentOptions = () => Object.entries(PAYMENT_LABELS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+
+// ---- Cash session and expenses ----
+window.renderLiveCash = async function ({ posWorkspace = false } = {}) {
+  const request = ++salesRequest;
+  const shop = salesShop();
+  if (!shop) { document.querySelector('.page').innerHTML = '<div class="empty-cart">لا يوجد محل متاح لحسابك.</div>'; return; }
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الصندوق والمصاريف</h1><p>جلسة واحدة للمحل تشترك فيها كل أجهزته</p></div><div class="pos-toolbar">${shopPicker(shop.id)}${posWorkspace ? '<button class="secondary-btn" id="cash-pos-back">العودة لنقطة البيع</button>' : ''}<button class="secondary-btn" id="cash-home-back">${posWorkspace ? 'الخلفية' : 'العودة للرئيسية'}</button></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="cash-grid" id="cash-screen"><section class="card pos-panel"><div class="subtle">جارٍ التحميل…</div></section></div>`;
+  bindShopPicker();
+  document.getElementById('cash-home-back').onclick = () => openNavPage('الرئيسية');
+  document.getElementById('cash-pos-back')?.addEventListener('click', () => openNavPage('نقطة البيع'));
+  cashData = { shop, posWorkspace };
+  let loaded;
+  try {
+    const session = await loadOpenSession(shop.id);
+    const codes = ['cash.open', 'cash.close', 'cash.authorize', 'expense.create', 'expense.manage'];
+    const [totals, expenses, categories, history, staff, members, ...allowed] = await Promise.all([
+      session ? callSales('cash_session_totals', { p_session_id: session.id }) : null,
+      session ? fetchAllRows(() => db.from('expenses').select('id,category_id,created_by,details,amount_lyd,method,created_at').eq('cash_session_id', session.id).order('created_at', { ascending: false }).order('id')) : [],
+      fetchAllRows(() => db.from('expense_categories').select('id,name,active').eq('shop_id', shop.id).order('name').order('id')),
+      db.from('cash_sessions').select('id,opened_at,closed_at,closed_by,counted_cash_lyd,difference_lyd,card_difference_lyd').eq('shop_id', shop.id).eq('state', 'closed').order('closed_at', { ascending: false }).limit(10).then(({ data, error }) => { if (error) throw error; return data; }),
+      loadStaff(),
+      fetchAllRows(() => db.from('shop_memberships').select('user_id').eq('shop_id', shop.id).eq('active', true).order('user_id')),
+      ...codes.map(code => mayInShop(shop.id, code))
+    ]);
+    loaded = { shop, posWorkspace, session, totals, expenses, categories, history, staff, members: members.map(row => row.user_id), may: Object.fromEntries(codes.map((code, index) => [code, allowed[index]])) };
+  } catch (error) {
+    if (request !== salesRequest || !document.getElementById('cash-screen')) return;
+    document.getElementById('cash-screen').innerHTML = '<section class="card pos-panel"><div class="subtle">تعذر تحميل الصندوق.</div></section>';
+    showSalesMessage(salesErrorText(error));
+    return;
+  }
+  if (request !== salesRequest || !document.getElementById('cash-screen')) return;
+  cashData = loaded;
+  drawCash();
+};
+
+const signedMoney = cents => cents === 0 ? 'مطابق' : cents > 0 ? `زيادة ${moneyText(cents)}` : `نقص ${moneyText(-cents)}`;
+
+function drawCash() {
+  const { shop, session, totals, expenses, categories, history, staff, members, may, posWorkspace } = cashData;
+  const me = window.AlnoorLiveContext.userId;
+  const reload = () => window.renderLiveCash({ posWorkspace });
+  const cents = key => toCents(totals[key]);
+  const tile = (label, value) => `<div class="cash-tile"><small>${label}</small><b>${moneyText(value)}</b></div>`;
+  const history10 = `<div class="expense-list"><h3>آخر الجلسات</h3>${history.map(row => `<div class="expense-row"><span>${timeText(row.closed_at)} · أقفلها ${escapeLiveText(staffName(staff, row.closed_by))}<br><small>النقد ${signedMoney(toCents(row.difference_lyd))} · البطاقة ${signedMoney(toCents(row.card_difference_lyd))}</small></span><b>${moneyText(toCents(row.counted_cash_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد جلسات مقفلة.</div>'}</div>`;
+  const screen = document.getElementById('cash-screen');
+
+  if (!session) {
+    screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot closed"></span><span>الصندوق مغلق</span></div>${may['cash.open'] ? '<div data-form><div class="field"><label for="cash-opening-amount">النقد الموجود في الدرج الآن (د.ل)</label><input id="cash-opening-amount" inputmode="decimal" dir="ltr" placeholder="0"></div><button class="primary-btn" id="cash-open-save">فتح الصندوق</button></div>' : '<div class="hint">لا تملك صلاحية فتح الصندوق.</div>'}</section><section class="card pos-panel">${history10}</section>`;
+    const open = document.getElementById('cash-open-save');
+    if (open) open.onclick = () => {
+      const opening = readCents('cash-opening-amount');
+      if (opening === null) return showSalesMessage(SALES_ERRORS['invalid amount']);
+      sendSalesForm(open, 'open_cash_session', { p_shop_id: shop.id, p_opening_cash: opening / 100 }, reload, () => 'فُتح الصندوق. يمكنك البيع الآن.');
+    };
+    return;
+  }
+
+  const candidates = [...new Set([me, ...members])].filter(userId => !session.members.includes(userId));
+  const activeCategories = categories.filter(row => row.active);
+  const categoryName = id => categories.find(row => row.id === id)?.name || 'بلا تصنيف';
+  screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot"></span><span>الصندوق مفتوح منذ ${timeText(session.opened_at)} · فتحه ${escapeLiveText(staffName(staff, session.opened_by))}</span></div><div class="cash-totals">${tile('رصيد الافتتاح', cents('opening_cash'))}${tile('مقبوض نقدًا', cents('cash_in'))}${tile('مقبوض بالبطاقة', cents('card_in'))}${tile('حوالات بنكية', cents('bank_in'))}</div><div class="cash-totals two">${tile('مصاريف نقدية', cents('cash_expenses'))}${tile('النقد المتوقع في الدرج', cents('expected_cash_lyd'))}</div>${may['cash.close'] ? `<div data-form><h3>إقفال الصندوق</h3><div class="field"><label for="cash-counted">النقد المعدود (د.ل)</label><input id="cash-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="card-counted">إجمالي البطاقة من جهاز البطاقات (د.ل)</label><input id="card-counted" inputmode="decimal" dir="ltr"></div><div class="hint" id="cash-close-summary" role="status">عدّ النقد واكتب إجمالي البطاقة ليظهر الفرق.</div><button class="primary-btn" id="cash-close-save" disabled>إقفال الصندوق</button></div>` : ''}<div class="expense-list" data-form><h3>المخوّلون على هذه الجلسة</h3>${session.members.map(userId => `<div class="expense-row"><span>${escapeLiveText(staffName(staff, userId))}</span></div>`).join('')}${may['cash.authorize'] && candidates.length ? `<div class="field"><label for="cash-member">إضافة موظف</label><select id="cash-member">${candidates.map(userId => `<option value="${userId}">${escapeLiveText(staffName(staff, userId))}</option>`).join('')}</select></div><button class="secondary-btn" id="cash-member-save">إضافة إلى الجلسة</button>` : ''}</div></section><section class="card pos-panel">${may['expense.create'] ? session.joined ? `<div data-form><h2>تسجيل مصروف</h2><div class="field"><label for="live-expense-category">التصنيف</label><select id="live-expense-category"><option value="">بلا تصنيف</option>${activeCategories.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')}</select></div><div class="field"><label for="live-expense-details">التفاصيل</label><input id="live-expense-details" placeholder="مثال: أجرة نقل بضاعة" maxlength="300"></div><div class="field"><label for="live-expense-amount">المبلغ (د.ل)</label><input id="live-expense-amount" inputmode="decimal" dir="ltr"></div><div class="field"><label for="live-expense-method">طريقة الدفع</label><select id="live-expense-method">${paymentOptions()}</select></div><button class="primary-btn" id="live-expense-save">تسجيل المصروف</button></div>` : `<div class="hint">${SALES_ERRORS['not authorized on session']}</div>` : ''}${may['expense.manage'] ? '<div class="field"><label for="live-category-name">تصنيف جديد</label><div class="sale-amount"><input id="live-category-name" maxlength="80"><button class="secondary-btn" id="live-category-save">إضافة</button></div></div>' : ''}<div class="expense-list"><h3>مصاريف هذه الجلسة</h3>${expenses.map(row => `<div class="expense-row"><span>${escapeLiveText(row.details)}<br><small>${escapeLiveText(categoryName(row.category_id))} · ${PAYMENT_LABELS[row.method]} · ${escapeLiveText(staffName(staff, row.created_by))}</small></span><b>${moneyText(toCents(row.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد مصاريف.</div>'}</div>${history10}</section>`;
+
+  const close = document.getElementById('cash-close-save');
+  if (close) {
+    const counted = () => ['cash-counted', 'card-counted'].map(id => document.getElementById(id).value.trim() ? readCents(id) : null);
+    let confirmed = false;
+    const update = () => {
+      const [cash, card] = counted();
+      confirmed = false;
+      close.textContent = 'إقفال الصندوق';
+      close.disabled = cash === null || card === null;
+      document.getElementById('cash-close-summary').textContent = close.disabled ? 'عدّ النقد واكتب إجمالي البطاقة ليظهر الفرق.' : `النقد: ${signedMoney(cash - cents('expected_cash_lyd'))} · البطاقة: ${signedMoney(card - cents('expected_card_lyd'))}`;
+    };
+    document.getElementById('cash-counted').oninput = update;
+    document.getElementById('card-counted').oninput = update;
+    close.onclick = () => {
+      const [cash, card] = counted();
+      if (!confirmed) { confirmed = true; close.textContent = 'تأكيد الإقفال'; return; }
+      sendSalesForm(close, 'close_cash_session', { target_session_id: session.id, p_counted_cash_lyd: cash / 100, p_counted_card_lyd: card / 100, p_counted_cash_usd: 0, p_counted_card_usd: 0 },
+        reload, result => `أُقفل الصندوق. النقد: ${signedMoney(toCents(result.cash_difference_lyd))} · البطاقة: ${signedMoney(toCents(result.card_difference_lyd))}.`);
+    };
+  }
+  const member = document.getElementById('cash-member-save');
+  if (member) member.onclick = () => sendSalesForm(member, 'authorize_session_member', { p_session_id: session.id, p_user_id: document.getElementById('cash-member').value }, reload, () => 'أُضيف الموظف إلى الجلسة.');
+  const expense = document.getElementById('live-expense-save');
+  if (expense) expense.onclick = () => {
+    const amount = readCents('live-expense-amount');
+    const details = document.getElementById('live-expense-details').value.trim();
+    if (!details) return showSalesMessage(SALES_ERRORS['expense details required']);
+    if (!amount) return showSalesMessage(SALES_ERRORS['invalid payment']);
+    sendSalesForm(expense, 'record_expense', { p_shop_id: shop.id, p_category_id: document.getElementById('live-expense-category').value || null, p_details: details, p_amount: amount / 100, p_method: document.getElementById('live-expense-method').value, p_request_id: crypto.randomUUID() }, reload, () => `سُجّل مصروف ${moneyText(amount)}.`);
+  };
+  const category = document.getElementById('live-category-save');
+  if (category) category.onclick = async () => {
+    const request = salesRequest;
+    const name = document.getElementById('live-category-name').value.trim();
+    if (!name) return showSalesMessage('اكتب اسم التصنيف.');
+    category.disabled = true;
+    const { error } = await db.from('expense_categories').insert({ shop_id: shop.id, name }).select('id').single();
+    if (request !== salesRequest || !category.isConnected) return;
+    if (error) { category.disabled = false; return showSalesMessage(salesErrorText(error)); }
+    await reload();
+    showSalesMessage(`أُضيف التصنيف «${name}».`);
+  };
+}
+
+// ---- Today's totals on the home page ----
+window.loadHomeTotals = async function () {
+  const branch = document.getElementById('branch').value;
+  const ids = salesShops().filter(shop => branch === 'all' || shop.id === branch).map(shop => shop.id);
+  const box = document.getElementById('sales');
+  if (!box || !ids.length) return;
+  const show = (id, text) => { document.getElementById(id).textContent = text; };
+  try {
+    const today = await callSales('business_today', {});
+    const [invoices, payments] = await Promise.all([
+      fetchAllRows(() => db.from('invoices').select('id,total_lyd').in('shop_id', ids).eq('state', 'posted').eq('sale_date', today).order('id')),
+      fetchAllRows(() => db.from('customer_payments').select('id,amount_lyd,method').in('shop_id', ids).eq('received_at', today).order('id'))
+    ]);
+    if (!box.isConnected || document.getElementById('branch').value !== branch) return;
+    const sum = rows => moneyText(rows.reduce((total, row) => total + toCents(row.total_lyd ?? row.amount_lyd), 0));
+    show('sales', sum(invoices));
+    show('cash', sum(payments.filter(row => row.method === 'cash')));
+    show('card', sum(payments.filter(row => row.method === 'card')));
+  } catch {
+    if (box.isConnected) for (const id of ['sales', 'cash', 'card']) show(id, 'تعذر التحميل');
+  }
+};
+if (window.AlnoorLiveContext) window.loadHomeTotals();
