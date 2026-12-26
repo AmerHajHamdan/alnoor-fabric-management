@@ -34,7 +34,7 @@ let saleData = null;
 let saleStep = 'items'; // items, pay or done
 let saleDone = null; // The invoice just saved, until the next one starts.
 let cashData = null;
-let invoiceState = { rows: [], filter: 'unpaid', selectedId: null, posWorkspace: false };
+let invoiceState = { rows: [], filter: 'unpaid', selectedId: null };
 
 let branchNarrowed = false; // True while a one-shop screen, not the person, chose the shop.
 const salesShops = () => window.AlnoorDemo.shops.filter(shop => shop.active);
@@ -53,7 +53,7 @@ function readCents(id) {
 }
 const moneyText = cents => `${formatCents(cents)} د.ل`;
 const timeText = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const staffName = (staff, userId) => userId === window.AlnoorLiveContext.userId ? window.AlnoorLiveContext.name : staff.get(userId) || 'الإدارة';
+const staffName = (staff, userId) => userId === window.AlnoorLiveContext.userId ? window.AlnoorLiveContext.label : staff.get(userId) || 'الإدارة';
 
 function salesErrorText(error) {
   if (SALES_ERRORS[error?.message]) return SALES_ERRORS[error.message];
@@ -123,22 +123,15 @@ async function loadStaff() {
 
 const mayInShop = (shopId, code) => callSales('user_has_shop_permission', { target_shop_id: shopId, permission_code: code });
 const openNavPage = name => document.querySelector(`[data-page="${name}"]`)?.click();
-const shopPicker = shopId => `<select class="branch" id="sales-shop" aria-label="المحل">${salesShops().map(shop => `<option value="${shop.id}" ${shop.id === shopId ? 'selected' : ''}>${escapeLiveText(shop.name)}</option>`).join('')}</select>`;
-function bindShopPicker() {
-  document.getElementById('sales-shop').onchange = event => {
-    const branch = document.getElementById('branch');
-    branch.value = event.target.value;
-    branch.dispatchEvent(new Event('change'));
-  };
-}
 
 document.getElementById('branch').addEventListener('change', () => {
   if (!window.AlnoorLiveContext) return;
   branchNarrowed = false;
   if (document.getElementById('sale-screen')) window.renderLivePOS();
-  else if (document.getElementById('cash-screen')) window.renderLiveCash({ posWorkspace: cashData?.posWorkspace });
-  else if (document.getElementById('sales-invoice-list')) window.renderLiveInvoices({ posWorkspace: invoiceState.posWorkspace });
+  else if (document.getElementById('cash-screen')) window.renderLiveCash();
+  else if (document.getElementById('sales-invoice-list')) window.renderLiveInvoices();
   else if (document.getElementById('home-screen')) window.renderConnectedHome();
+  else if (document.getElementById('receipts-form')) window.renderLiveReceipts();
 });
 
 // ---- Point of sale ----
@@ -426,14 +419,11 @@ async function saveSale() {
 }
 
 // ---- Invoices and later collection ----
-window.renderLiveInvoices = async function ({ posWorkspace = false } = {}) {
+window.renderLiveInvoices = async function () {
   const request = ++salesRequest;
-  invoiceState.posWorkspace = posWorkspace;
   const branch = document.getElementById('branch').value;
   const shops = salesShops().filter(shop => branch === 'all' || shop.id === branch);
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الفواتير والتحصيل</h1><p>${branch === 'all' ? 'كل المحلات المتاحة لك' : escapeLiveText(shops[0]?.name)}</p></div><div class="pos-toolbar">${posWorkspace ? '<button class="secondary-btn" id="invoices-pos">العودة لنقطة البيع</button>' : ''}<button class="secondary-btn" id="invoices-home">${posWorkspace ? 'الخلفية' : 'العودة للرئيسية'}</button></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="invoice-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>فواتير البيع</h2><span class="subtle" id="invoice-count">جارٍ التحميل…</span></div><div class="customer-filters"><button class="customer-filter" data-filter="unpaid">غير المدفوعة</button><button class="customer-filter" data-filter="all">الكل</button><button class="customer-filter" data-filter="returns" id="invoice-filter-returns">مرتجعات تنتظر</button></div></div><input class="search" id="sales-invoice-search" aria-label="بحث في الفواتير" placeholder="ابحث برقم الفاتورة أو العميل أو التاريخ"><div class="invoice-list" id="sales-invoice-list"></div></section><section class="card pos-panel" id="invoice-detail"><div class="subtle">اختر فاتورة لعرض تفاصيلها.</div></section></div>`;
-  document.getElementById('invoices-home').onclick = () => openNavPage('الرئيسية');
-  document.getElementById('invoices-pos')?.addEventListener('click', () => openNavPage('نقطة البيع'));
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الفواتير والتحصيل</h1><p>${branch === 'all' ? 'كل المحلات المتاحة لك' : escapeLiveText(shops[0]?.name)}</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="invoice-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>فواتير البيع</h2><span class="subtle" id="invoice-count">جارٍ التحميل…</span></div><div class="customer-filters"><button class="customer-filter" data-filter="unpaid">غير المدفوعة</button><button class="customer-filter" data-filter="all">الكل</button><button class="customer-filter" data-filter="returns" id="invoice-filter-returns">مرتجعات تنتظر</button></div></div><input class="search" id="sales-invoice-search" aria-label="بحث في الفواتير" placeholder="ابحث برقم الفاتورة أو العميل أو التاريخ"><div class="invoice-list" id="sales-invoice-list"></div></section><section class="card pos-panel" id="invoice-detail"><div class="subtle">اختر فاتورة لعرض تفاصيلها.</div></section></div>`;
   try {
     const ids = shops.map(shop => shop.id);
     const [invoices, payments, customers, staff, returns, collectable, returnable, approvable] = ids.length ? await Promise.all([
@@ -518,7 +508,7 @@ async function drawInvoice(invoice) {
     if (!cents) return showSalesMessage(SALES_ERRORS['invalid payment']);
     if (cents > invoice.due) return showSalesMessage(SALES_ERRORS['payment exceeds balance']);
     sendSalesForm(save, 'record_collection', { p_invoice_id: invoice.id, p_amount: cents / 100, p_method: document.getElementById('collect-method').value, p_request_id: crypto.randomUUID() },
-      () => window.renderLiveInvoices({ posWorkspace: invoiceState.posWorkspace }), () => `سُجّلت دفعة ${moneyText(cents)} على الفاتورة ${invoice.invoice_number}.`);
+      () => window.renderLiveInvoices(), () => `سُجّلت دفعة ${moneyText(cents)} على الفاتورة ${invoice.invoice_number}.`);
   };
 }
 
@@ -558,7 +548,7 @@ function returnSection(invoice, lines, returnLines) {
 }
 
 function bindReturns(invoice, lines, returnLines) {
-  const reload = () => window.renderLiveInvoices({ posWorkspace: invoiceState.posWorkspace });
+  const reload = () => window.renderLiveInvoices();
   const pending = invoice.pendingReturn;
   const decide = (button, approve) => {
     if (!button) return;
@@ -614,15 +604,12 @@ function showReturnForm(invoice, lines, returnLines, reload) {
 }
 
 // ---- Cash session and expenses ----
-window.renderLiveCash = async function ({ posWorkspace = false } = {}) {
+window.renderLiveCash = async function () {
   const request = ++salesRequest;
   const shop = salesShop();
   if (!shop) { document.querySelector('.page').innerHTML = '<div class="empty-cart">لا يوجد محل متاح لحسابك.</div>'; return; }
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الصندوق والمصاريف</h1><p>جلسة واحدة للمحل تشترك فيها كل أجهزته</p></div><div class="pos-toolbar">${shopPicker(shop.id)}${posWorkspace ? '<button class="secondary-btn" id="cash-pos-back">العودة لنقطة البيع</button>' : ''}<button class="secondary-btn" id="cash-home-back">${posWorkspace ? 'الخلفية' : 'العودة للرئيسية'}</button></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="cash-grid" id="cash-screen"><section class="card pos-panel"><div class="subtle">جارٍ التحميل…</div></section></div>`;
-  bindShopPicker();
-  document.getElementById('cash-home-back').onclick = () => openNavPage('الرئيسية');
-  document.getElementById('cash-pos-back')?.addEventListener('click', () => openNavPage('نقطة البيع'));
-  cashData = { shop, posWorkspace };
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الصندوق والمصاريف</h1><p>${escapeLiveText(receiptShopName(shop.name))} · جلسة واحدة تشترك فيها كل أجهزة المحل</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="cash-grid" id="cash-screen"><section class="card pos-panel"><div class="subtle">جارٍ التحميل…</div></section></div>`;
+  cashData = { shop };
   let loaded;
   try {
     const session = await loadOpenSession(shop.id);
@@ -636,7 +623,7 @@ window.renderLiveCash = async function ({ posWorkspace = false } = {}) {
       fetchAllRows(() => db.from('shop_memberships').select('user_id').eq('shop_id', shop.id).eq('active', true).order('user_id')),
       ...codes.map(code => mayInShop(shop.id, code))
     ]);
-    loaded = { shop, posWorkspace, session, totals, expenses, categories, history, staff, members: members.map(row => row.user_id), may: Object.fromEntries(codes.map((code, index) => [code, allowed[index]])) };
+    loaded = { shop, session, totals, expenses, categories, history, staff, members: members.map(row => row.user_id), may: Object.fromEntries(codes.map((code, index) => [code, allowed[index]])) };
   } catch (error) {
     if (request !== salesRequest || !document.getElementById('cash-screen')) return;
     document.getElementById('cash-screen').innerHTML = '<section class="card pos-panel"><div class="subtle">تعذر تحميل الصندوق.</div></section>';
@@ -651,9 +638,9 @@ window.renderLiveCash = async function ({ posWorkspace = false } = {}) {
 const signedMoney = cents => cents === 0 ? 'مطابق' : cents > 0 ? `زيادة ${moneyText(cents)}` : `نقص ${moneyText(-cents)}`;
 
 function drawCash() {
-  const { shop, session, totals, expenses, categories, history, staff, members, may, posWorkspace } = cashData;
+  const { shop, session, totals, expenses, categories, history, staff, members, may } = cashData;
   const me = window.AlnoorLiveContext.userId;
-  const reload = () => window.renderLiveCash({ posWorkspace });
+  const reload = () => window.renderLiveCash();
   const cents = key => toCents(totals[key]);
   const tile = (label, value) => `<div class="cash-tile"><small>${label}</small><b>${moneyText(value)}</b></div>`;
   const history10 = `<div class="expense-list"><h3>آخر الجلسات</h3>${history.map(row => `<div class="expense-row"><span>${timeText(row.closed_at)} · أقفلها ${escapeLiveText(staffName(staff, row.closed_by))}<br><small>النقد ${signedMoney(toCents(row.difference_lyd))} · البطاقة ${signedMoney(toCents(row.card_difference_lyd))}</small></span><b>${moneyText(toCents(row.counted_cash_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد جلسات مقفلة.</div>'}</div>`;
@@ -757,7 +744,7 @@ Promise.all([['state', 'pending'], ['completed_on', today]].map(([column, value]
   const most = Math.max(1, ...byShop.map(row => row.cents));
   const nameOf = id => receiptShopName(window.AlnoorDemo.shops.find(shop => shop.id === id)?.name) || 'محل آخر';
   const waiting = [];
-  if (menuCan('return.approve')) for (const row of returns.filter(item => item.state === 'pending')) waiting.push(['مرتجع ينتظر الموافقة', `${nameOf(row.shop_id)} · ${moneyText(toCents(row.value_lyd))} · ${timeText(row.created_at)}`, 'مراجعة', () => { invoiceState.filter = 'returns'; invoiceState.selectedId = row.invoice_id; openNavPage('الفواتير'); }]);
+  if (menuCan('return.approve')) for (const row of returns.filter(item => item.state === 'pending')) waiting.push(['مرتجع ينتظر الموافقة', `${nameOf(row.shop_id)} · ${moneyText(toCents(row.value_lyd))} · ${timeText(row.created_at)}`, 'مراجعة', () => { invoiceState.filter = 'returns'; invoiceState.selectedId = row.invoice_id; openNavPage('الفواتير'); showDetail(true); }]);
   for (const row of transfers.filter(item => ids.includes(item.source_shop_id) || ids.includes(item.destination_shop_id))) waiting.push([ids.includes(row.destination_shop_id) ? 'تحويل ينتظر الاستلام' : 'تحويل لم يُستلم بعد', `رقم ${row.number} · من ${nameOf(row.source_shop_id)} إلى ${nameOf(row.destination_shop_id)} · ${timeText(row.sent_at)}`, 'متابعة', () => openNavPage('التحويلات')]);
   if (sessions) for (const shop of shops.filter(row => !sessions.some(session => session.shop_id === row.id))) waiting.push(['الصندوق لم يُفتح', receiptShopName(shop.name), 'فتح', () => { document.getElementById('branch').value = shop.id; openNavPage('الصندوق والمصاريف'); }]);
   page.innerHTML = `<div class="home" id="home-screen"><h1>${page.querySelector('h1').innerHTML}</h1><div class="home-pair"><section><h2>المبيعات</h2><div class="home-total">${formatCents(net(ids))} <small>د.ل</small></div>${shops.length > 1 ? `<div class="home-shops">${byShop.map(row => `<div><span>${escapeLiveText(row.name)}</span><span>${formatCents(row.cents)}</span><i><span style="width:${Math.max(0, row.cents) / most * 100}%"></span></i></div>`).join('')}</div>` : `<div class="sale-note">${invoices.length ? `عدد الفواتير: ${invoices.length}` : 'لا توجد فواتير اليوم بعد.'}</div>`}</section><section class="home-now"><h2>يحتاج منك الآن</h2>${waiting.length ? `<ul>${waiting.slice(0, 6).map(([title, detail, action], index) => `<li><div><b>${title}</b><small>${escapeLiveText(detail)}</small></div><button data-waiting="${index}">${action}</button></li>`).join('')}</ul>${waiting.length > 6 ? `<small>و${waiting.length - 6} غيرها في شاشاتها.</small>` : ''}` : '<p>لا شيء ينتظرك الآن.</p>'}</section></div><section><h2>المقبوض اليوم، ويشمل تحصيل فواتير سابقة</h2><div class="home-pays">${[['نقدًا', kept('cash')], ['بطاقة', kept('card')], ['حوالة', kept('bank_transfer')], ['باقٍ على الحساب من بيع اليوم', onCredit]].map(([label, cents]) => `<div><small>${label}</small><b>${formatCents(cents)}</b></div>`).join('')}</div></section></div>`;

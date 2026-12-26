@@ -18,9 +18,7 @@ window.renderLiveTreasury = async function () {
   document.body.classList.remove('pos-workspace');
   const shop = salesShop();
   if (!shop) { document.querySelector('.page').innerHTML = '<div class="empty-cart">لا يوجد محل متاح لحسابك.</div>'; return; }
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>خزينة المحل</h1><p>كاش وبنك بالدينار، منفصلة عن درج الكاشير. تمتلئ عند إقفال الصندوق وتُدفع منها فواتير الموردين.</p></div><div class="pos-toolbar">${shopPicker(shop.id)}<button class="secondary-btn" id="treasury-home-back">العودة للرئيسية</button></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="cash-grid" id="treasury-screen"><section class="card pos-panel"><div class="subtle">جارٍ التحميل…</div></section></div>`;
-  bindShopPicker();
-  document.getElementById('treasury-home-back').onclick = () => openNavPage('الرئيسية');
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>خزينة المحل</h1><p>كاش وبنك بالدينار، منفصلة عن درج الكاشير. تمتلئ عند إقفال الصندوق وتُدفع منها فواتير الموردين.</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="cash-grid" id="treasury-screen"><section class="card pos-panel"><div class="subtle">جارٍ التحميل…</div></section></div>`;
   let allowed, balance, entries, staff;
   try {
     allowed = await mayInShop(shop.id, 'treasury.manage');

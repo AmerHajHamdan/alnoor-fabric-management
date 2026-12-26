@@ -60,7 +60,7 @@ async function loadCompanyData(user) {
   for (const key of Object.keys(demo.dashboard)) delete demo.dashboard[key];
   demo.dashboard.all = ['بيانات فروع النور من Supabase', '0', '0', '0'];
   for (const shop of demo.shops) demo.dashboard[shop.id] = [`${shop.name} — بيانات الفروع متصلة`, '0', '0', '0'];
-  window.AlnoorLiveContext = { userId: user.id, companyId, role: membership?.role || 'employee', name: profile?.full_name || user.email };
+  window.AlnoorLiveContext = { userId: user.id, companyId, role: membership?.role || 'employee', name: profile?.full_name || user.email, label: profile?.full_name || 'الإدارة' };
 }
 
 const isWeakPin = pin => !/^[0-9]{6,12}$/.test(pin) || /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
@@ -107,7 +107,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=12'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=13'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -154,7 +154,7 @@ restoreSession();
 // ---- Customers (live) ----
 const CUSTOMER_COLUMNS = 'id,shop_id,name,phone,area,payment_term_days,marketer_user_id,notes,archived_at,created_at';
 const PAGE_SIZE = 1000;
-let liveCustomerState = { rows: [], invoices: [], paidByInvoice: new Map(), employees: [], shopMembers: new Set(), writableShops: new Set(), filter: 'active', selectedId: null, posWorkspace: false };
+let liveCustomerState = { rows: [], invoices: [], paidByInvoice: new Map(), employees: [], shopMembers: new Set(), writableShops: new Set(), filter: 'active', selectedId: null };
 let liveCustomerRequest = 0;
 
 function escapeLiveText(value) {
@@ -188,15 +188,12 @@ async function shopsAllowedBy(shops, rpcName, extra = {}) {
   return new Set(shops.filter((shop, index) => checks[index].data === true).map(shop => shop.id));
 }
 
-window.renderLiveCustomers = async function ({ posWorkspace = false } = {}) {
+window.renderLiveCustomers = async function () {
   const request = ++liveCustomerRequest;
   const page = document.querySelector('.page');
   const branch = document.getElementById('branch');
   const shops = window.AlnoorDemo.shops.filter(shop => shop.active && (branch.value === 'all' || shop.id === branch.value));
-  liveCustomerState.posWorkspace = posWorkspace;
-  page.innerHTML = `<div class="pos-head"><div><h1>العملاء</h1><p>ملفات الزبائن وديونهم</p></div><div class="profile-actions" id="live-customer-toolbar">${posWorkspace ? '<button class="secondary-btn" id="live-customer-pos">العودة لنقطة البيع</button><button class="secondary-btn" id="live-customer-home">الخلفية</button>' : '<button class="secondary-btn" id="live-customer-home">العودة للرئيسية</button>'}</div></div><div class="hint" id="live-customer-scope" hidden></div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>دليل العملاء</h2><span class="subtle" id="live-customer-count">جارٍ تحميل السجلات…</span></div><div class="customer-filters"><button class="customer-filter" id="live-customers-active">النشطون</button><button class="customer-filter" id="live-customers-archived">المؤرشفون</button></div></div><input class="search" id="live-customer-search" aria-label="بحث في العملاء" placeholder="ابحث بالاسم أو الهاتف أو المنطقة أو المسوق"><div class="customer-list" id="live-customer-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="live-profile-name">ملف العميل</h2><div class="profile-actions" id="live-profile-actions"></div></div><div class="hint" id="live-customer-message" role="status" hidden></div><div id="live-customer-profile" class="subtle">اختر عميلًا لعرض ملفه.</div><div id="live-customer-form-wrap" style="display:none"></div></section></div>`;
-  document.getElementById('live-customer-home').onclick = () => document.querySelector('[data-page="الرئيسية"]')?.click();
-  document.getElementById('live-customer-pos')?.addEventListener('click', () => document.querySelector('[data-page="نقطة البيع"]')?.click());
+  page.innerHTML = `<div class="pos-head"><div><h1>العملاء</h1><p>ملفات الزبائن وديونهم</p></div><div class="profile-actions" id="live-customer-toolbar"></div></div><div class="hint" id="live-customer-scope" hidden></div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>دليل العملاء</h2><span class="subtle" id="live-customer-count">جارٍ تحميل السجلات…</span></div><div class="customer-filters"><button class="customer-filter" id="live-customers-active">النشطون</button><button class="customer-filter" id="live-customers-archived">المؤرشفون</button></div></div><input class="search" id="live-customer-search" aria-label="بحث في العملاء" placeholder="ابحث بالاسم أو الهاتف أو المنطقة أو المسوق"><div class="customer-list" id="live-customer-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="live-profile-name">ملف العميل</h2><div class="profile-actions" id="live-profile-actions"></div></div><div class="hint" id="live-customer-message" role="status" hidden></div><div id="live-customer-profile" class="subtle">اختر عميلًا لعرض ملفه.</div><div id="live-customer-form-wrap" style="display:none"></div></section></div>`;
 
   let loaded;
   try {
@@ -250,7 +247,7 @@ window.renderLiveCustomers = async function ({ posWorkspace = false } = {}) {
   document.getElementById('live-customers-archived').onclick = () => setFilter('archived');
   document.getElementById('live-customer-search').oninput = drawLiveCustomerList;
   if (loaded.writable.size) {
-    document.getElementById('live-customer-toolbar').insertAdjacentHTML('afterbegin', '<button class="secondary-btn" id="live-customer-add">إضافة عميل</button>');
+    document.getElementById('live-customer-toolbar').insertAdjacentHTML('afterbegin', '<button class="primary-btn" id="live-customer-add">إضافة عميل</button>');
     document.getElementById('live-customer-add').onclick = () => showLiveCustomerForm();
   }
   const selected = loaded.rows.find(row => row.id === liveCustomerState.selectedId) || loaded.rows.find(row => matchesLiveFilter(row));
@@ -260,7 +257,7 @@ window.renderLiveCustomers = async function ({ posWorkspace = false } = {}) {
 };
 
 document.getElementById('branch').addEventListener('change', () => {
-  if (window.AlnoorLiveContext && document.getElementById('live-customer-list')) window.renderLiveCustomers({ posWorkspace: liveCustomerState.posWorkspace });
+  if (window.AlnoorLiveContext && document.getElementById('live-customer-list')) window.renderLiveCustomers();
 });
 
 function matchesLiveFilter(customer) {
@@ -299,7 +296,7 @@ function drawLiveCustomerList() {
   document.getElementById('live-customers-archived').classList.toggle('active', liveCustomerState.filter === 'archived');
   const query = document.getElementById('live-customer-search').value.trim().toLowerCase();
   const rows = liveCustomerState.rows.filter(customer => matchesLiveFilter(customer) && `${customer.name} ${customer.phone || ''} ${customer.area || ''} ${liveMarketer(customer).name}`.toLowerCase().includes(query));
-  document.getElementById('live-customer-count').textContent = `العدد: ${rows.length} · من بيانات Supabase`;
+  document.getElementById('live-customer-count').textContent = `العدد: ${rows.length}`;
   list.innerHTML = rows.map(customer => {
     const marketer = liveMarketer(customer).name;
     return `<button class="customer-row ${customer.id === liveCustomerState.selectedId ? 'selected' : ''}" data-live-customer="${customer.id}"><span class="customer-avatar">${escapeLiveText(customer.name.slice(0, 1))}</span><span class="customer-row-info"><b>${escapeLiveText(customer.name)}</b><small>${escapeLiveText(customer.phone || 'بدون هاتف')} · ${escapeLiveText(customer.area || 'بدون منطقة')}${marketer ? ` · مسوق: ${escapeLiveText(marketer)}` : ''}</small></span><span class="customer-due">مستحق ${formatCents(liveCustomerTotals(customer.id).due)} د.ل</span></button>`;
@@ -327,7 +324,7 @@ function drawLiveCustomerProfile(customerId) {
   const termDays = Number(customer.payment_term_days);
   const detail = (label, value) => `<div><small>${label}</small><b>${escapeLiveText(value)}</b></div>`;
   document.getElementById('live-profile-name').textContent = customer.name;
-  document.getElementById('live-customer-profile').innerHTML = `<div class="profile-details">${detail('المحل', shop?.name || '—')}${detail('الهاتف', customer.phone || '—')}${detail('المدينة / المنطقة', customer.area || '—')}${detail('المسوق المسؤول', marketerText)}${detail('شروط الدفع', termDays ? `${termDays} يوم` : 'الدفع عند البيع')}${detail('الحالة', customer.archived_at ? 'مؤرشف' : 'نشط')}${detail('عدد الفواتير المسجلة', totals.invoices.length)}${detail('إجمالي الفواتير', `${formatCents(totals.total)} د.ل`)}${detail('إجمالي المقبوض', `${formatCents(totals.paid)} د.ل`)}${detail('المستحق عليه', `${formatCents(totals.due)} د.ل`)}</div><div class="subtle">ملاحظات: ${escapeLiveText(customer.notes || 'لا توجد ملاحظات')}</div><div class="customer-history"><h3 style="font-size:13px">الفواتير</h3>${totals.invoices.map(invoice => `<div class="collection-item"><span>#${escapeLiveText(invoice.invoice_number)}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></div>`).join('') || '<div class="subtle">لا توجد فواتير في قاعدة البيانات. فواتير نقطة البيع التجريبية لا تظهر هنا.</div>'}</div>`;
+  document.getElementById('live-customer-profile').innerHTML = `<div class="profile-details">${detail('المحل', shop?.name || '—')}${detail('الهاتف', customer.phone || '—')}${detail('المدينة / المنطقة', customer.area || '—')}${detail('المسوق المسؤول', marketerText)}${detail('شروط الدفع', termDays ? `${termDays} يوم` : 'الدفع عند البيع')}${detail('الحالة', customer.archived_at ? 'مؤرشف' : 'نشط')}${detail('عدد الفواتير المسجلة', totals.invoices.length)}${detail('إجمالي الفواتير', `${formatCents(totals.total)} د.ل`)}${detail('إجمالي المقبوض', `${formatCents(totals.paid)} د.ل`)}${detail('المستحق عليه', `${formatCents(totals.due)} د.ل`)}</div><div class="subtle">ملاحظات: ${escapeLiveText(customer.notes || 'لا توجد ملاحظات')}</div><div class="customer-history"><h3>الفواتير</h3>${totals.invoices.map(invoice => `<div class="collection-item"><span>${escapeLiveText(invoice.invoice_number)}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></div>`).join('') || '<div class="subtle">لا توجد فواتير في قاعدة البيانات. فواتير نقطة البيع التجريبية لا تظهر هنا.</div>'}</div>`;
   const canManage = liveCustomerState.writableShops.has(customer.shop_id);
   document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="secondary-btn" id="live-customer-edit">تعديل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>` : '<span class="subtle">عرض فقط</span>';
   if (canManage) {

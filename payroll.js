@@ -16,8 +16,7 @@ const payrollLeft = cents => cents < 0 ? `أخذ زيادة ${moneyText(-cents)}
 window.renderLivePayroll = async function () {
   const request = ++salesRequest;
   document.body.classList.remove('pos-workspace');
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الرواتب</h1><p>راتب شهري ثابت مع إضافات وخصومات وسلف. الدفع من خزينة المحل.</p></div><div class="pos-toolbar"><select class="branch" id="payroll-month" aria-label="الشهر"></select><button class="secondary-btn" id="payroll-home-back">العودة للرئيسية</button></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="customer-grid" id="payroll-screen"><section class="card pos-panel"><div class="subtle" id="payroll-count">جارٍ التحميل…</div><div class="customer-list" id="payroll-list"></div></section><section class="card pos-panel" id="payroll-panel"></section></div>`;
-  document.getElementById('payroll-home-back').onclick = () => openNavPage('الرئيسية');
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الرواتب</h1><p>راتب شهري ثابت مع إضافات وخصومات وسلف. الدفع من خزينة المحل.</p></div><div class="pos-toolbar"><select class="branch" id="payroll-month" aria-label="الشهر"></select></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="customer-grid" id="payroll-screen"><section class="card pos-panel"><div class="subtle" id="payroll-count">جارٍ التحميل…</div><div class="customer-list" id="payroll-list"></div></section><section class="card pos-panel" id="payroll-panel"></section></div>`;
   const stale = () => request !== salesRequest || !document.getElementById('payroll-screen');
   try {
     const shops = salesShops();

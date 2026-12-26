@@ -19,8 +19,7 @@ const REPORT_PERIODS = { today: 'اليوم', yesterday: 'أمس', week: 'أسب
 window.renderLiveReports = async function () {
   const request = ++salesRequest;
   document.body.classList.remove('pos-workspace');
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>التقارير</h1><p id="report-scope">المبيعات والمقبوضات والمصاريف حسب الفترة والمحل والصنف.</p></div><button class="secondary-btn" id="report-home-back">العودة للرئيسية</button></div><div class="hint" id="sales-message" role="status" hidden></div><div id="report-screen"><section class="card pos-panel"><div class="subtle">جارٍ التحميل…</div></section></div>`;
-  document.getElementById('report-home-back').onclick = () => openNavPage('الرئيسية');
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>التقارير</h1><p id="report-scope">المبيعات والمقبوضات والمصاريف حسب الفترة والمحل والصنف.</p></div></div><div class="hint" id="sales-message" role="status" hidden></div><div id="report-screen"><section class="card pos-panel"><div class="subtle">جارٍ التحميل…</div></section></div>`;
   try {
     const shops = salesShops();
     const allowed = await shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'reports.view' });

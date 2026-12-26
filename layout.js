@@ -84,8 +84,17 @@ function drawMenu() {
   };
 }
 
+// On a phone the list and the chosen item take turns; on a computer both are visible and this changes nothing.
+const showDetail = open => { document.body.classList.toggle('detail-open', open); window.scrollTo(0, 0); };
+document.querySelector('.page').addEventListener('click', event => {
+  if (event.target.closest('.customer-row,.invoice-row,.pos-head button')) showDetail(true);
+});
+document.getElementById('list-back').onclick = () => showDetail(false);
+document.getElementById('branch').addEventListener('change', () => showDetail(false));
+
 // Runs after the screen's own click handler.
 function markPage(page) {
+  document.body.classList.remove('detail-open');
   document.body.classList.toggle('pos-workspace', page === 'نقطة البيع');
   document.querySelectorAll('.nav [data-page],#tabbar button').forEach(button => {
     const on = button.dataset.page === page || button.dataset.go === page || (button.id === 'more-toggle' && !document.querySelector(`#tabbar [data-go="${page}"]`));

@@ -11,8 +11,6 @@ const PRINTER_ERRORS = {
 // Keeps codes and numbers in their own order inside an Arabic line.
 const ltrText = text => `\u2066${text}\u2069`;
 const receiptTime = (value, withTime = true) => ltrText(new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) }).replace(',', ''));
-// Management accounts have no name, only an email address, which is not for a customer's paper.
-const receiptStaff = (staff, id) => { const name = staffName(staff, id); return name.includes('@') ? 'الإدارة' : name; };
 const receiptShopName = name => String(name || '').replace(/^النور للأقمشة\s*[-—–]\s*/, '');
 
 // Lines: { text, size, bold, center }, { label, value, bold, size } or { rule: true }.
@@ -145,14 +143,14 @@ async function loadReceipt(invoiceId, paymentId) {
   const rows = payment ? [
     ...receiptHead(settings, shopName, 'سند قبض'),
     { text: `التاريخ: ${receiptTime(payment.created_at)}` }, ...customerLine,
-    { text: `عن الفاتورة: ${ltrText(invoice.invoice_number)}` }, { text: `المستلم: ${receiptStaff(staff, payment.received_by)}` },
+    { text: `عن الفاتورة: ${ltrText(invoice.invoice_number)}` }, { text: `المستلم: ${staffName(staff, payment.received_by)}` },
     { rule: true },
     { label: `المقبوض ${PAYMENT_LABELS[payment.method]}`, value: moneyText(toCents(payment.amount_lyd)), size: 28, bold: true },
     { label: 'المتبقي على الفاتورة الآن', value: moneyText(due) },
     ...receiptFoot(settings)
   ] : [
     ...receiptHead(settings, shopName, `فاتورة بيع ${ltrText(invoice.invoice_number)}`),
-    { text: `التاريخ: ${receiptTime(invoice.created_at)}` }, ...customerLine, { text: `البائع: ${receiptStaff(staff, invoice.created_by)}` },
+    { text: `التاريخ: ${receiptTime(invoice.created_at)}` }, ...customerLine, { text: `البائع: ${staffName(staff, invoice.created_by)}` },
     { rule: true },
     ...lines.flatMap(line => [
       { text: `${ltrText(line.product_code_snapshot)} - ${line.product_name_snapshot} · ${ltrText(line.color_code_snapshot)} ${line.color_name_snapshot || ''}`, bold: true },
@@ -220,9 +218,7 @@ window.renderLiveReceipts = async function () {
   const shop = salesShop();
   const page = document.querySelector('.page');
   if (!shop) { page.innerHTML = '<div class="empty-cart">لا يوجد محل متاح لحسابك.</div>'; return; }
-  page.innerHTML = `<div class="pos-head"><div><h1>الإيصالات والطباعة</h1><p>ما يُطبع على إيصال المحل، وعنوان طابعته.</p></div><div class="pos-toolbar">${shopPicker(shop.id)}<button class="secondary-btn" id="receipts-home">العودة للرئيسية</button></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="customer-grid"><section class="card pos-panel" id="receipts-form"><div class="subtle">جارٍ التحميل…</div></section><section class="card pos-panel"><h2>شكل الإيصال</h2><div class="receipt-preview" id="receipts-sample"></div></section></div>`;
-  document.getElementById('receipts-home').onclick = () => openNavPage('الرئيسية');
-  document.getElementById('sales-shop').onchange = event => { document.getElementById('branch').value = event.target.value; window.renderLiveReceipts(); };
+  page.innerHTML = `<div class="pos-head"><div><h1>الإيصالات والطباعة</h1><p>ما يُطبع على إيصال المحل، وعنوان طابعته.</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="customer-grid"><section class="card pos-panel" id="receipts-form"><div class="subtle">جارٍ التحميل…</div></section><section class="card pos-panel"><h2>شكل الإيصال</h2><div class="receipt-preview" id="receipts-sample"></div></section></div>`;
   let settings, mayEdit;
   try {
     [settings, mayEdit] = await Promise.all([loadReceiptSettings(shop.id), mayInShop(shop.id, 'shop.settings')]);
