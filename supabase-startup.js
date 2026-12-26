@@ -46,7 +46,7 @@ async function loadCompanyData(user) {
   demo.shops.splice(0, demo.shops.length, ...shopsResult.data.map(shop => ({
     id: shop.id,
     name: shop.name,
-    label: shop.name,
+    label: receiptShopName(shop.name),
     city: shop.city,
     warehouseId: shop.warehouse_id,
     active: shop.active
@@ -61,31 +61,6 @@ async function loadCompanyData(user) {
   demo.dashboard.all = ['بيانات فروع النور من Supabase', '0', '0', '0'];
   for (const shop of demo.shops) demo.dashboard[shop.id] = [`${shop.name} — بيانات الفروع متصلة`, '0', '0', '0'];
   window.AlnoorLiveContext = { userId: user.id, companyId, role: membership?.role || 'employee', name: profile?.full_name || user.email };
-}
-
-function renderConnectedHome() {
-  const page = document.querySelector('.page');
-  const shops = window.AlnoorDemo.shops.filter(shop => shop.active);
-  const warehouses = window.AlnoorDemo.warehouses;
-  const sharedCount = new Map();
-  for (const shop of shops) sharedCount.set(shop.warehouseId, (sharedCount.get(shop.warehouseId) || 0) + 1);
-  page.innerHTML = `<div class="heading"><div><h1 id="welcome">أهلًا بك في النور للأقمشة</h1><p id="shop-label">المحلات والمخازن متصلة بقاعدة البيانات</p></div><div class="date-pill">Supabase · اتصال ناجح</div></div><div class="stats"><article class="card stat"><div class="stat-head"><span>مبيعات اليوم</span></div><div class="stat-value" id="sales">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">تشمل البيع على الحساب، بعد خصم المرتجعات</div></article><article class="card stat"><div class="stat-head"><span>مقبوض اليوم نقدًا</span></div><div class="stat-value" id="cash">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">يشمل تحصيل الفواتير السابقة، بعد خصم المردود</div></article><article class="card stat"><div class="stat-head"><span>مقبوض اليوم بالبطاقة</span></div><div class="stat-value" id="card">0 <small style="font-size:12px">د.ل</small></div><div class="stat-note">يشمل تحصيل الفواتير السابقة، بعد خصم المردود</div></article><article class="card stat"><div class="stat-head"><span>المحلات المتصلة</span></div><div class="stat-value">${shops.length}</div><div class="stat-note">محلات الشركة الفعالة</div></article></div><section class="card panel"><div class="panel-head"><div><h2>محلات النور</h2><span class="subtle">مقروءة مباشرة من Supabase</span></div></div><div class="rows">${shops.map(shop => { const warehouse = warehouses.find(item => item.id === shop.warehouseId); return `<div class="branch-row"><div class="branch-symbol">⌂</div><div class="branch-info"><b>${shop.name}</b><small>${warehouse?.name || 'مخزن غير محدد'}${sharedCount.get(shop.warehouseId) > 1 ? ' · مخزن مشترك' : ''}</small></div><span class="status">متصل</span></div>`; }).join('') || '<div class="empty-cart">لا توجد محلات مفعلة</div>'}</div><div class="hint">العملاء والموظفون والمخزون والبيع والتحصيل والمرتجعات والتحويلات والصندوق والخزينة والموردون والتقارير والرواتب متصلة بقاعدة Supabase. تعديل المحلات والمخازن ما زال تجريبيًا.</div></section>`;
-  window.loadHomeTotals?.();
-}
-
-function showPrototypeNotice() {
-  if (document.querySelector('.live-connection-notice')) return;
-  const notice = document.createElement('div');
-  notice.className = 'live-connection-notice';
-  const context = window.AlnoorLiveContext;
-  const roleName = { executive: 'مدير تنفيذي', accountant: 'محاسب الشركة', employee: 'موظف' }[context.role];
-  document.getElementById('user-name').textContent = context.name;
-  document.getElementById('user-role').textContent = roleName;
-  document.getElementById('user-avatar').textContent = context.name.slice(0, 1);
-  notice.innerHTML = `<div class="live-user"><b>${escapeLiveText(context.name)} · ${roleName}</b><button class="secondary-btn" id="sign-out">تسجيل الخروج</button></div><span></span>`;
-  notice.querySelector('#sign-out').onclick = async () => { await db.auth.signOut({ scope: 'local' }); window.location.reload(); };
-  notice.querySelector('span').textContent = 'المتصل بقاعدة البيانات: الدخول والمحلات والعملاء والموظفون وصلاحياتهم والأصناف والمخزون والبيع والفواتير والتحصيل والمرتجعات والتحويلات والصندوق والمصاريف والخزينة والموردون والتقارير والرواتب. تعديل المحلات والمخازن ما زال تجريبيًا في هذا المتصفح ولا يغيّر البيانات الفعلية.';
-  document.querySelector('.main')?.prepend(notice);
 }
 
 const isWeakPin = pin => !/^[0-9]{6,12}$/.test(pin) || /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
@@ -125,14 +100,16 @@ function signInErrorText(error) {
 async function startApp(user) {
   if (user.user_metadata?.must_change_pin) return showPinChange();
   await loadCompanyData(user);
-  renderConnectedHome();
+  await loadMenuPermissions();
+  drawAccount();
   document.body.classList.remove('auth-required');
   document.getElementById('auth-gate').hidden = true;
-  showPrototypeNotice();
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js';
+    app.src = 'app.js?v=11'; // Same number as in index.html; raise both on every publish.
+    app.onload = () => window.openFirstPage();
+    drawMenu();
     document.body.append(app);
   }
   showAuthMessage('تم الاتصال بحساب النور.', false);
@@ -217,7 +194,7 @@ window.renderLiveCustomers = async function ({ posWorkspace = false } = {}) {
   const branch = document.getElementById('branch');
   const shops = window.AlnoorDemo.shops.filter(shop => shop.active && (branch.value === 'all' || shop.id === branch.value));
   liveCustomerState.posWorkspace = posWorkspace;
-  page.innerHTML = `<div class="pos-head"><div><h1>العملاء</h1><p>سجلات محفوظة في Supabase ضمن المحلات المسموح بها</p></div><div class="profile-actions" id="live-customer-toolbar">${posWorkspace ? '<button class="secondary-btn" id="live-customer-pos">العودة لنقطة البيع</button><button class="secondary-btn" id="live-customer-home">الخلفية</button>' : '<button class="secondary-btn" id="live-customer-home">العودة للرئيسية</button>'}</div></div><div class="hint" id="live-customer-scope" hidden></div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>دليل العملاء</h2><span class="subtle" id="live-customer-count">جارٍ تحميل السجلات…</span></div><div class="customer-filters"><button class="customer-filter" id="live-customers-active">النشطون</button><button class="customer-filter" id="live-customers-archived">المؤرشفون</button></div></div><input class="search" id="live-customer-search" aria-label="بحث في العملاء" placeholder="ابحث بالاسم أو الهاتف أو المنطقة أو المسوق"><div class="customer-list" id="live-customer-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="live-profile-name">ملف العميل</h2><div class="profile-actions" id="live-profile-actions"></div></div><div class="hint" id="live-customer-message" role="status" hidden></div><div id="live-customer-profile" class="subtle">اختر عميلًا لعرض ملفه.</div><div id="live-customer-form-wrap" style="display:none"></div></section></div>`;
+  page.innerHTML = `<div class="pos-head"><div><h1>العملاء</h1><p>ملفات الزبائن وديونهم</p></div><div class="profile-actions" id="live-customer-toolbar">${posWorkspace ? '<button class="secondary-btn" id="live-customer-pos">العودة لنقطة البيع</button><button class="secondary-btn" id="live-customer-home">الخلفية</button>' : '<button class="secondary-btn" id="live-customer-home">العودة للرئيسية</button>'}</div></div><div class="hint" id="live-customer-scope" hidden></div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>دليل العملاء</h2><span class="subtle" id="live-customer-count">جارٍ تحميل السجلات…</span></div><div class="customer-filters"><button class="customer-filter" id="live-customers-active">النشطون</button><button class="customer-filter" id="live-customers-archived">المؤرشفون</button></div></div><input class="search" id="live-customer-search" aria-label="بحث في العملاء" placeholder="ابحث بالاسم أو الهاتف أو المنطقة أو المسوق"><div class="customer-list" id="live-customer-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="live-profile-name">ملف العميل</h2><div class="profile-actions" id="live-profile-actions"></div></div><div class="hint" id="live-customer-message" role="status" hidden></div><div id="live-customer-profile" class="subtle">اختر عميلًا لعرض ملفه.</div><div id="live-customer-form-wrap" style="display:none"></div></section></div>`;
   document.getElementById('live-customer-home').onclick = () => document.querySelector('[data-page="الرئيسية"]')?.click();
   document.getElementById('live-customer-pos')?.addEventListener('click', () => document.querySelector('[data-page="نقطة البيع"]')?.click());
 

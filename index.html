@@ -4,62 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>النور للأقمشة | إدارة الفروع</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 </head><body class="auth-required">
 <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title"><div class="auth-card"><div class="brand auth-brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div><h1 id="auth-title">تسجيل الدخول</h1><p id="auth-hint">أدخل رقم الموظف ورمزك. تستخدم الإدارة البريد وكلمة المرور.</p><form id="auth-form"><label class="auth-field">رقم الموظف أو البريد<input id="auth-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><label class="auth-field">الرمز أو كلمة المرور<input id="auth-password" type="password" autocomplete="current-password" required></label><button class="primary-btn" id="auth-submit" type="submit">دخول</button><div class="auth-message" id="auth-message" role="status"></div></form></div></section>
 
 <div class="shell">
-  <aside class="side">
-    <div class="brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div>
-    <div><div class="nav-label">القائمة الرئيسية</div><nav class="nav">
-      <button class="active" data-page="الرئيسية"><i>◫</i>الرئيسية</button>
-      <button data-page="نقطة البيع"><i>▣</i>نقطة البيع</button>
-      <button data-page="الفواتير"><i>▤</i>الفواتير</button>
-      <button data-page="العملاء"><i>♙</i>العملاء</button>
-      <button data-page="المخزون والأصناف"><i>▦</i>المخزون والأصناف</button>
-      <button data-page="التحويلات"><i>⇄</i>التحويلات</button>
-      <button data-page="الصندوق والمصاريف"><i>◉</i>الصندوق والمصاريف</button>
-      <button data-page="الخزينة"><i>▣</i>خزينة المحل</button>
-      <button data-page="الموردون"><i>♧</i>الموردون</button>
-      <button data-page="التقارير"><i>▥</i>التقارير</button>
-      <button data-page="الموظفون والرواتب"><i>♙</i>الموظفون</button>
-      <button data-page="الرواتب"><i>▤</i>الرواتب</button>
-      <button data-page="الإيصالات والطباعة"><i>▤</i>الإيصالات والطباعة</button>
-      <button data-page="الفروع والمخازن"><i>⌂</i>الفروع والمخازن</button>
-    </nav></div>
-    <div class="side-foot">مساحة الشركة<div class="user"><div class="avatar" id="user-avatar">ن</div><div><b id="user-name">—</b><br><small id="user-role"></small></div></div></div>
-  </aside>
-  <main class="main">
-    <header class="topbar"><div class="crumb"><button class="icon-btn mobile-menu" aria-label="القائمة">☰</button>الرئيسية　/　<strong>نظرة عامة</strong></div><div class="top-actions"><select class="branch" id="branch"><option value="all">كل المحلات</option></select><button class="icon-btn" title="الإشعارات">♧</button></div></header>
-    <section class="page">
-      <div class="heading"><div><h1 id="welcome">صباح الخير، محمد 👋</h1><p id="shop-label">إليك ملخص أداء محلات النور اليوم</p></div><div class="date-pill">◷　الثلاثاء، 22 ديسمبر 2026</div></div>
-      <div class="stats">
-        <article class="card stat"><div class="stat-head"><span>مبيعات اليوم</span><span class="stat-icon">↗</span></div><div class="stat-value" id="sales">12٬480 <small style="font-size:12px">د.ل</small></div><div class="stat-note"><span class="green">↑ 8٫2٪</span> مقارنة بالأمس</div></article>
-        <article class="card stat"><div class="stat-head"><span>مقبوضات نقدية</span><span class="stat-icon">◉</span></div><div class="stat-value" id="cash">8٬220 <small style="font-size:12px">د.ل</small></div><div class="stat-note">تشمل دفعات الفواتير السابقة</div></article>
-        <article class="card stat"><div class="stat-head"><span>مبيعات بالبطاقة</span><span class="stat-icon">▤</span></div><div class="stat-value" id="card">2٬960 <small style="font-size:12px">د.ل</small></div><div class="stat-note">حسب حركات أجهزة الدفع</div></article>
-        <article class="card stat"><div class="stat-head"><span>مبالغ على العملاء</span><span class="stat-icon">♙</span></div><div class="stat-value">4٬750 <small style="font-size:12px">د.ل</small></div><div class="stat-note">إجمالي الرصيد المستحق</div></article>
-      </div>
-      <div class="layout">
-        <section class="card panel"><div class="panel-head"><div><h2>حركة المبيعات</h2><span class="subtle">أسبوع العمل: السبت إلى الخميس</span></div><select class="branch" style="padding:7px 10px;font-size:11px"><option>هذا الأسبوع</option><option>هذا الشهر</option></select></div><div class="chart" aria-label="رسم المبيعات"><div class="bar-col"><div class="bar-pair"><span class="bar" style="height:44%"></span><span class="bar dark" style="height:55%"></span></div><span class="bar-label">السبت</span></div><div class="bar-col"><div class="bar-pair"><span class="bar" style="height:65%"></span><span class="bar dark" style="height:79%"></span></div><span class="bar-label">الأحد</span></div><div class="bar-col"><div class="bar-pair"><span class="bar" style="height:50%"></span><span class="bar dark" style="height:61%"></span></div><span class="bar-label">الاثنين</span></div><div class="bar-col"><div class="bar-pair"><span class="bar" style="height:73%"></span><span class="bar dark" style="height:88%"></span></div><span class="bar-label">الثلاثاء</span></div><div class="bar-col"><div class="bar-pair"><span class="bar" style="height:58%"></span><span class="bar dark" style="height:69%"></span></div><span class="bar-label">الأربعاء</span></div><div class="bar-col"><div class="bar-pair"><span class="bar" style="height:52%"></span><span class="bar dark" style="height:66%"></span></div><span class="bar-label">الخميس</span></div></div><div class="legend"><span><i class="dot"></i>هذا الأسبوع</span><span><i class="dot pale"></i>الأسبوع السابق</span></div></section>
-        <section class="card panel"><div class="panel-head"><h2>أداء المحلات</h2><a href="#" class="link" data-toast="فتح تقرير أداء المحلات">عرض التقرير ←</a></div><div class="rows"><div class="branch-row"><div class="branch-symbol">⌂</div><div class="branch-info"><b>طرابلس</b><small>38 فاتورة اليوم</small><div class="progress"><span style="width:82%"></span></div></div><div class="branch-total">5٬860</div></div><div class="branch-row"><div class="branch-symbol">⌂</div><div class="branch-info"><b>صبراتة</b><small>27 فاتورة اليوم</small><div class="progress"><span style="width:61%"></span></div></div><div class="branch-total">3٬920</div></div><div class="branch-row"><div class="branch-symbol">⌂</div><div class="branch-info"><b>الجميل</b><small>19 فاتورة اليوم</small><div class="progress"><span style="width:43%"></span></div></div><div class="branch-total">2٬700</div></div></div></section>
-      </div>
-      <div class="lower">
-        <section class="card panel"><div class="panel-head"><div><h2>آخر الفواتير</h2><span class="subtle">أحدث حركة في الفروع</span></div><a href="#" class="link" data-toast="فتح قائمة الفواتير">كل الفواتير ←</a></div><div class="table-wrap"><table><thead><tr><th>رقم الفاتورة</th><th>العميل</th><th>المحل</th><th>طريقة الدفع</th><th>الإجمالي</th><th>الحالة</th></tr></thead><tbody><tr><td class="invoice">#TR-2084</td><td>سالم علي</td><td>طرابلس</td><td>نقدي + آجل</td><td>780 د.ل</td><td><span class="status due">جزئي</span></td></tr><tr><td class="invoice">#SB-1142</td><td>هدى مفتاح</td><td>صبراتة</td><td>بطاقة</td><td>540 د.ل</td><td><span class="status">مدفوع</span></td></tr><tr><td class="invoice">#JM-0927</td><td>بيع مباشر</td><td>الجميل</td><td>نقدي</td><td>320 د.ل</td><td><span class="status">مدفوع</span></td></tr><tr><td class="invoice">#TR-2083</td><td>مريم فرج</td><td>طرابلس</td><td>على الحساب</td><td>1٬150 د.ل</td><td><span class="status due">مستحق</span></td></tr></tbody></table></div></section>
-        <section class="card panel"><div class="panel-head"><h2>آخر النشاطات</h2><span class="subtle">اليوم</span></div><div class="activity"><div class="event"><div class="event-icon">↙</div><div class="event-body"><b>دفعة عميل — سالم علي</b><small>فاتورة #TR-2084 · طرابلس · 11:32 ص</small></div><span class="event-amount green">+ 60 د.ل</span></div><div class="event"><div class="event-icon">▣</div><div class="event-body"><b>تم إغلاق الصندوق</b><small>الموظف: خالد عمر · صبراتة</small></div><span class="event-amount">4٬120 د.ل</span></div><div class="event"><div class="event-icon">⇄</div><div class="event-body"><b>تحويل بضاعة قيد الاستلام</b><small>من طرابلس إلى الجميل</small></div><span class="event-amount">12 صنف</span></div><div class="event"><div class="event-icon">◌</div><div class="event-body"><b>مصروف نقل وتوصيل</b><small>طرابلس · مصاريف لوجستية</small></div><span class="event-amount" style="color:var(--red)">− 180 د.ل</span></div></div></section>
-      </div>
-    </section>
-  </main>
+  <header class="top">
+    <b class="logo">النور للأقمشة</b>
+    <nav class="nav" aria-label="القائمة"></nav>
+    <select class="branch" id="branch" aria-label="المحل"><option value="all">كل المحلات</option></select>
+    <details class="me"><summary aria-label="الحساب"><span id="user-avatar">ن</span></summary><div><b id="user-name">—</b><small id="user-role"></small><button class="secondary-btn" id="sign-out">تسجيل الخروج</button></div></details>
+  </header>
+  <main class="main"><section class="page"><div class="empty-cart">جارٍ التحميل…</div></section></main>
+  <div id="more-sheet" hidden></div>
+  <nav id="tabbar" aria-label="القائمة"></nav>
 </div><div class="toast" id="toast"></div>
-<script src="demo-data.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="supabase-startup.js"></script>
-<script src="employees.js"></script>
-<script src="inventory.js"></script>
-<script src="sales.js"></script>
-<script src="transfers.js"></script>
-<script src="treasury.js"></script>
-<script src="suppliers.js"></script>
-<script src="reports.js"></script>
-<script src="payroll.js"></script>
-<script src="receipts.js"></script>
+<script src="demo-data.js?v=11"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script src="supabase-startup.js?v=11"></script>
+<script src="employees.js?v=11"></script>
+<script src="inventory.js?v=11"></script>
+<script src="sales.js?v=11"></script>
+<script src="transfers.js?v=11"></script>
+<script src="treasury.js?v=11"></script>
+<script src="suppliers.js?v=11"></script>
+<script src="reports.js?v=11"></script>
+<script src="payroll.js?v=11"></script>
+<script src="receipts.js?v=11"></script>
+<script src="layout.js?v=11"></script>
 </body>
 </html>

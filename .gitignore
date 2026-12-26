@@ -18,6 +18,7 @@
 !/reports.js
 !/payroll.js
 !/receipts.js
+!/layout.js
 !/SUPABASE_SETUP.md
 !/supabase-initial-schema.sql
 !/supabase-002-employee-access.sql
