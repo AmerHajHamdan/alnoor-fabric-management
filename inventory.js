@@ -29,6 +29,56 @@ function inventoryErrorText(error) {
   return error?.message || 'خطأ غير معروف';
 }
 
+// ---- Pictures: one for each product ----
+const productImages = () => db.storage.from('product-images');
+// Decoration only: the name always stands beside it. A picture that fails to load leaves its plain background.
+const productPicture = product => product.image_path
+  ? `<span class="pic"><img src="${escapeLiveText(productImages().getPublicUrl(product.image_path).data.publicUrl)}" alt="" loading="lazy" onerror="this.remove()"></span>`
+  : '<span class="pic none">بلا صورة</span>';
+
+// A phone photo is several megabytes; the screens need far less, and the shops' internet is slow.
+async function shrinkPicture(file) {
+  const address = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = address;
+    await image.decode();
+    const scale = Math.min(1, 520 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.72));
+    if (!blob) throw new Error();
+    return blob;
+  } catch {
+    throw new Error('تعذر فتح هذه الصورة. جرّب صورة أخرى بصيغة JPG أو PNG.');
+  } finally {
+    URL.revokeObjectURL(address);
+  }
+}
+
+async function savePicture(product, file) {
+  let path = null;
+  if (file) {
+    const blob = await shrinkPicture(file);
+    path = `${product.id}/${crypto.randomUUID()}.jpg`;
+    const { error } = await productImages().upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+    if (error) throw new Error(/security|unauthorized/i.test(error.message) ? 'رفضت قاعدة البيانات الحفظ. إضافة الصور للإدارة فقط.' : 'تعذر رفع الصورة. تحقق من الإنترنت ثم اخترها مرة أخرى.');
+  }
+  try {
+    await saveRow(db.from('products').update({ image_path: path }).eq('id', product.id));
+  } catch (error) {
+    // After a lost reply the picture may be in use, so only a clear refusal removes it.
+    if (path && error.code) await productImages().remove([path]);
+    throw error;
+  }
+  if (product.image_path) await productImages().remove([product.image_path]);
+}
+
 function showInventoryMessage(text = '') {
   const message = document.getElementById('inventory-message');
   if (!message) return;
@@ -40,11 +90,11 @@ window.renderInventory = async function () {
   const request = ++inventoryRequest;
   const companyId = window.AlnoorLiveContext.companyId;
   document.body.classList.remove('pos-workspace');
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>المخزون والأصناف</h1><p>الأصناف والألوان والكميات محفوظة في Supabase</p></div><div class="profile-actions">${isManagement() ? '<button class="secondary-btn" id="inventory-add" disabled>إضافة صنف</button>' : ''}</div></div><div class="hint">البيع والمرتجعات والتحويلات تغيّر هذه الكميات تلقائيًا.</div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>الأصناف</h2><span class="subtle" id="inventory-count">جارٍ التحميل…</span></div></div><div class="field"><label for="inventory-search">بحث بالكود أو الاسم أو اللون</label><input id="inventory-search"></div><div class="customer-list" id="inventory-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="inventory-title">تفاصيل الصنف</h2></div><div class="hint" id="inventory-message" role="status" hidden></div><div id="inventory-panel" class="subtle">اختر صنفًا لعرض ألوانه وكمياته.</div></section></div>`;
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>المخزون والأصناف</h1><p>الأصناف وصورها وألوانها وكمياتها</p></div><div class="profile-actions">${isManagement() ? '<button class="secondary-btn" id="inventory-add" disabled>إضافة صنف</button>' : ''}</div></div><div class="hint">البيع والمرتجعات والتحويلات تغيّر هذه الكميات تلقائيًا.</div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>الأصناف</h2><span class="subtle" id="inventory-count">جارٍ التحميل…</span></div></div><div class="field"><label for="inventory-search">بحث بالكود أو الاسم أو اللون</label><input id="inventory-search"></div><div class="customer-list" id="inventory-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="inventory-title">تفاصيل الصنف</h2></div><div class="hint" id="inventory-message" role="status" hidden></div><div id="inventory-panel" class="subtle">اختر صنفًا لعرض ألوانه وكمياته.</div></section></div>`;
   try {
     const shops = window.AlnoorDemo.shops.filter(shop => shop.active);
     const [products, variants, stock, adjustable] = await Promise.all([
-      fetchAllRows(() => db.from('products').select('id,code,name,active').eq('company_id', companyId).order('code').order('id')),
+      fetchAllRows(() => db.from('products').select('id,code,name,active,image_path').eq('company_id', companyId).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').order('color_code').order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
       shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'inventory.adjust' })
@@ -89,7 +139,7 @@ function drawInventoryList() {
     const colors = colorsOf(product.id);
     const unit = colors[0]?.unit || 'meter';
     const total = colors.reduce((sum, color) => sum + (warehouse ? stockOf(warehouse, color.id) : window.AlnoorDemo.warehouses.reduce((all, row) => all + stockOf(row.id, color.id), 0)), 0);
-    return `<button class="customer-row ${product.id === inventoryState.productId ? 'selected' : ''}" data-product="${product.id}"><span class="customer-row-info"><b>${escapeLiveText(product.code)} - ${escapeLiveText(product.name)}</b><small>عدد الألوان: ${colors.length}${product.active ? '' : ' · موقوف'}</small></span><span class="customer-due">${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</span></button>`;
+    return `<button class="customer-row ${product.id === inventoryState.productId ? 'selected' : ''}" data-product="${product.id}">${productPicture(product)}<span class="customer-row-info"><b>${escapeLiveText(product.code)} - ${escapeLiveText(product.name)}</b><small>عدد الألوان: ${colors.length}${product.active ? '' : ' · موقوف'}</small></span><span class="customer-due">${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</span></button>`;
   }).join('') || `<div class="empty-cart">${inventoryState.products.length ? 'لا توجد نتائج.' : 'لا توجد أصناف بعد.'}</div>`;
   list.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
     Object.assign(inventoryState, { productId: button.dataset.product, variantId: null });
@@ -144,12 +194,28 @@ function drawProduct(product) {
   const warehouses = window.AlnoorDemo.warehouses.filter(row => row.active || colors.some(color => stockOf(row.id, color.id)));
   const mark = id => id === current ? 'class="current-store"' : '';
   const canOpen = isManagement() || inventoryState.adjustable.size > 0;
-  openInventoryPanel(`${product.code} - ${product.name}`, `${isManagement() ? '<div class="profile-actions"><button class="secondary-btn" id="product-edit">تعديل الصنف</button><button class="secondary-btn" id="colors-add">إضافة ألوان</button></div>' : ''}${colors.length ? `<div class="variant-table" id="inventory-table"><table><thead><tr><th>اللون</th><th>السعر</th>${warehouses.map(row => `<th ${mark(row.id)}>${escapeLiveText(row.name)}</th>`).join('')}<th></th></tr></thead><tbody>${colors.map(color => `<tr><td><b>${escapeLiveText(color.color_code)}</b> ${escapeLiveText(color.color_name)}${color.active ? '' : ' · موقوف'}</td><td>${formatCents(toCents(color.price_lyd))}</td>${warehouses.map(row => `<td ${mark(row.id)}>${formatQuantity(stockOf(row.id, color.id), color.unit)}</td>`).join('')}<td><button class="variant-pick" data-color="${color.id}" aria-label="فتح اللون ${escapeLiveText(color.color_code)}">${canOpen ? 'تحديث' : 'الحركات'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-cart">لا توجد ألوان لهذا الصنف بعد.</div>'}`);
+  openInventoryPanel(`${product.code} - ${product.name}`, `<div class="product-picture">${productPicture(product)}${isManagement() ? `<div><label class="picture-pick"><input type="file" accept="image/*" id="picture-file">${product.image_path ? 'تغيير الصورة' : 'إضافة صورة'}</label>${product.image_path ? '<button class="sale-link" id="picture-delete">حذف الصورة</button>' : ''}</div>` : ''}</div>${isManagement() ? '<div class="profile-actions"><button class="secondary-btn" id="product-edit">تعديل الصنف</button><button class="secondary-btn" id="colors-add">إضافة ألوان</button></div>' : ''}${colors.length ? `<div class="variant-table" id="inventory-table"><table><thead><tr><th>اللون</th><th>السعر</th>${warehouses.map(row => `<th ${mark(row.id)}>${escapeLiveText(row.name)}</th>`).join('')}<th></th></tr></thead><tbody>${colors.map(color => `<tr><td><b>${escapeLiveText(color.color_code)}</b> ${escapeLiveText(color.color_name)}${color.active ? '' : ' · موقوف'}</td><td>${formatCents(toCents(color.price_lyd))}</td>${warehouses.map(row => `<td ${mark(row.id)}>${formatQuantity(stockOf(row.id, color.id), color.unit)}</td>`).join('')}<td><button class="variant-pick" data-color="${color.id}" aria-label="فتح اللون ${escapeLiveText(color.color_code)}">${canOpen ? 'تحديث' : 'الحركات'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-cart">لا توجد ألوان لهذا الصنف بعد.</div>'}`);
   document.querySelectorAll('[data-color]').forEach(button => button.onclick = () => {
     inventoryState.variantId = button.dataset.color;
     drawInventoryPanel();
   });
   if (!isManagement()) return;
+  const picture = document.getElementById('picture-file');
+  picture.onchange = async () => {
+    const [file] = picture.files;
+    if (!file) return;
+    const label = picture.parentElement;
+    label.classList.add('busy');
+    await runInventoryAction(picture, () => savePicture(product, file), 'حُفظت الصورة.');
+    // Still here after a failure: let the same file be chosen again.
+    label.classList.remove('busy');
+    picture.value = '';
+  };
+  const remove = document.getElementById('picture-delete');
+  if (remove) remove.onclick = () => {
+    if (!remove.dataset.sure) { remove.dataset.sure = '1'; remove.textContent = 'اضغط مرة أخرى للحذف'; return; }
+    runInventoryAction(remove, () => savePicture(product, null), 'حُذفت الصورة.');
+  };
   document.getElementById('product-edit').onclick = () => showProductForm(product);
   document.getElementById('colors-add').onclick = () => showColorsForm(product);
 }

@@ -169,7 +169,7 @@ window.renderLivePOS = async function (message = '', done = null) {
   showSalesMessage(message);
   try {
     const [products, variants, stock, customers, session, maySell, mayDiscount] = await Promise.all([
-      fetchAllRows(() => db.from('products').select('id,code,name').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
+      fetchAllRows(() => db.from('products').select('id,code,name,image_path').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
       fetchAllRows(() => db.from('customers').select('id,name,phone,archived_at').eq('shop_id', shop.id).order('name').order('id')),
@@ -215,6 +215,9 @@ function saleBlockReason() {
   return '';
 }
 
+// Until the first picture is added, the screen stays without empty frames.
+const salePicture = product => saleData.products.some(row => row.image_path) ? productPicture(product) : '';
+
 function setSaleStep(step) {
   saleStep = step;
   document.getElementById('sale-screen').dataset.step = step;
@@ -234,7 +237,7 @@ function drawSaleProducts() {
     const prices = product.colors.map(color => toCents(color.price_lyd));
     const low = Math.min(...prices);
     const total = product.colors.reduce((sum, color) => sum + saleStock(color.id), 0);
-    return `<button class="sale-card" data-product="${product.id}"><strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span>${total > 0 ? `${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}` : 'نفد'} <b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
+    return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span>${total > 0 ? `${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}` : 'نفد'} <b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
   }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
   box.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
     const product = saleData.byProduct.get(button.dataset.product);
@@ -248,7 +251,7 @@ function showSaleColors(product) {
   const same = new Set(product.colors.map(color => toCents(color.price_lyd))).size === 1;
   const box = document.getElementById('sale-colors');
   const unit = product.colors[0].unit;
-  box.innerHTML = `<div class="sale-title"><button class="sale-plain" id="sale-colors-back">كل الأصناف</button><div><h1>اختر لون ${escapeLiveText(product.name)}</h1><div class="sale-note">${escapeLiveText(product.code)}${same ? ` · ${moneyText(toCents(product.colors[0].price_lyd))} لل${INVENTORY_UNITS[unit]}` : ''}</div></div></div><div class="sale-grid">${product.colors.map(color => {
+  box.innerHTML = `<div class="sale-title"><button class="sale-plain" id="sale-colors-back">كل الأصناف</button>${product.image_path ? productPicture(product) : ''}<div><h1>اختر لون ${escapeLiveText(product.name)}</h1><div class="sale-note">${escapeLiveText(product.code)}${same ? ` · ${moneyText(toCents(product.colors[0].price_lyd))} لل${INVENTORY_UNITS[unit]}` : ''}</div></div></div><div class="sale-grid">${product.colors.map(color => {
     const own = saleStock(color.id);
     // Only warehouses that have it, so an empty shelf here still finds an answer.
     const elsewhere = others.map(row => [row.name, saleData.stock.get(`${row.id}:${color.id}`) || 0]).filter(([, count]) => count > 0).map(([name, count]) => `${escapeLiveText(name.replace(/^مخزن\s+/, ''))} ${formatQuantity(count, color.unit)}`).join(' · ');
@@ -296,7 +299,7 @@ function drawSaleCart() {
     const variant = saleData.variants.get(item.id);
     const product = saleData.byProduct.get(variant.product_id);
     const name = `${escapeLiveText(product.name)} ${escapeLiveText(variant.color_name || variant.color_code)}`;
-    return `<div class="sale-line"><div><div><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || '')}</b><small>${escapeLiveText(product.code)} - ${escapeLiveText(variant.color_code)} · ${formatCents(toCents(variant.price_lyd))} لل${INVENTORY_UNITS[variant.unit]}</small></div><span class="item-sum">${formatCents(saleLineCents(variant, item.tenths))}</span></div><div class="sale-count"><button class="sale-plain" data-less="${item.id}" aria-label="أنقص ${name}">−</button><input aria-label="كمية ${name}" data-quantity="${item.id}" inputmode="decimal" dir="ltr" value="${formatQuantity(item.tenths, variant.unit)}"><button class="sale-plain" data-more="${item.id}" aria-label="زد ${name}">+</button><span class="sale-note">${INVENTORY_UNITS[variant.unit]}</span><button class="sale-link" data-remove="${item.id}" aria-label="احذف ${name}">حذف</button></div><div class="sale-over" data-over="${item.id}" hidden>المتوفر ${formatQuantity(saleStock(item.id), variant.unit)} ${INVENTORY_UNITS[variant.unit]} فقط</div></div>`;
+    return `<div class="sale-line"><div>${salePicture(product)}<div><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || '')}</b><small>${escapeLiveText(product.code)} - ${escapeLiveText(variant.color_code)} · ${formatCents(toCents(variant.price_lyd))} لل${INVENTORY_UNITS[variant.unit]}</small></div><span class="item-sum">${formatCents(saleLineCents(variant, item.tenths))}</span></div><div class="sale-count"><button class="sale-plain" data-less="${item.id}" aria-label="أنقص ${name}">−</button><input aria-label="كمية ${name}" data-quantity="${item.id}" inputmode="decimal" dir="ltr" value="${formatQuantity(item.tenths, variant.unit)}"><button class="sale-plain" data-more="${item.id}" aria-label="زد ${name}">+</button><span class="sale-note">${INVENTORY_UNITS[variant.unit]}</span><button class="sale-link" data-remove="${item.id}" aria-label="احذف ${name}">حذف</button></div><div class="sale-over" data-over="${item.id}" hidden>المتوفر ${formatQuantity(saleStock(item.id), variant.unit)} ${INVENTORY_UNITS[variant.unit]} فقط</div></div>`;
   }).join('');
   const total = '<div class="sale-sum"><span>المطلوب</span><strong><span class="sale-total"></span> <small>د.ل</small></strong></div>';
   const discountOpen = saleData.mayDiscount && (saleCart.amounts.discount || saleCart.showDiscount);

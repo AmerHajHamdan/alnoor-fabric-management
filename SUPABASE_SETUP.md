@@ -71,6 +71,10 @@ The receipt is drawn as a 576-dot picture and posted by the browser straight to 
 - iPad, iPhone (and any Safari or Firefox): the printer is called over https, so its self-signed certificate must be installed and trusted on the device.
 - Any computer with Epson's driver can use the system print window instead.
 
+### Enabling product pictures (once per project)
+
+Run `supabase-011-product-images.sql` in the SQL Editor after `supabase-010-receipts.sql`, then publish `inventory.js`, `sales.js` and `styles.css`; the new scripts read `products.image_path`, so the SQL must come first. It creates the public Storage bucket `product-images` (JPEG only, 400 KB at most) and lets company executives add and delete files under their own products. The browser shrinks a photo to 520 pixels before sending it. A replaced picture is deleted; a file left behind by a lost connection does no harm.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.

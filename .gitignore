@@ -30,6 +30,7 @@
 !/supabase-008-reports.sql
 !/supabase-009-payroll.sql
 !/supabase-010-receipts.sql
+!/supabase-011-product-images.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/
