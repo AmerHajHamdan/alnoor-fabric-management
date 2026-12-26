@@ -12,7 +12,7 @@ This file contains the first PostgreSQL schema migration for Alnoor. It is a dev
 
 ## Before connecting the POS
 
-The app connects sign-in, shop/warehouse reads, customer files, employees and stock. The report and payroll screens are demo-only and store their data in the browser. Do not use the project for live sales or balances.
+The app connects sign-in, shop/warehouse reads, customer files, employees and stock. The payroll screen is demo-only and stores its data in the browser. Do not use the project for live sales or balances.
 
 The first migration restricts direct browser writes to stock balances and customer payments. It provides `post_sale_invoice` to validate and post a draft sale, deduct stock, record stock movements and include immediate payment entries atomically. `record_customer_payment` applies a later payment to the original posted invoice and checks its remaining balance within the selected open shop session. Supplier payments now validate the outstanding balance independently in LYD and USD. Transfer send/receive, paired intershop cash payment and cash-session close are also implemented as server procedures. Closing totals reconcile cash and card amounts by currency without converting LYD and USD; current customer receipts and expenses are LYD, while supplier payments preserve both currencies. Return approval/refund, user provisioning, and browser integration still need implementation before production use.
 
@@ -28,7 +28,7 @@ No customer information or real shop transactions are stored in this repository.
 
 ## Browser integration status
 
-- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, returns, transfers, cash sessions, expenses, shop treasuries and suppliers.
+- Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, returns, transfers, cash sessions, expenses, shop treasuries, suppliers and reports.
 - Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
 - A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
 - Employees sign in with a number and a numeric code. Only company executives add employees, set shops, roles and permission exceptions, suspend accounts or reset codes. Changes are recorded in `audit_events`.
@@ -53,6 +53,10 @@ Run `supabase-006-transfers.sql` in the SQL Editor after `supabase-005-returns.s
 
 Run `supabase-007-treasury-suppliers.sql` in the SQL Editor after `supabase-006-transfers.sql`, and publish the matching `treasury.js`, `suppliers.js` and `sales.js` right after it: the previous `sales.js` cannot close a drawer once it has run. `close_cash_session` now takes the cash left in the drawer and posts the rest to the shop treasury. Treasury balances, `record_treasury_move`, `record_supplier_payment` and `cancel_supplier_payment` need `treasury.manage` (management, or granted by name). Suppliers and `record_supplier_bill` need `supplier.manage`. Neither side of a treasury can go below zero through a payment or withdrawal. Record each shop's opening balance as a deposit first.
 
+### Enabling reports (once per project)
+
+Run `supabase-008-reports.sql` in the SQL Editor after `supabase-007-treasury-suppliers.sql`, then publish `reports.js`. It adds one read-only function, `sales_report`, which needs `reports.view` in every shop asked for (management, manager, assistant, accountant).
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
@@ -61,5 +65,5 @@ Run `supabase-007-treasury-suppliers.sql` in the SQL Editor after `supabase-006-
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
-- Not connected for live use: payroll and operational reports.
+- Not connected for live use: payroll.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.
