@@ -61,6 +61,16 @@ Run `supabase-008-reports.sql` in the SQL Editor after `supabase-007-treasury-su
 
 Run `supabase-009-payroll.sql` in the SQL Editor after `supabase-008-reports.sql`, then publish `payroll.js` and `treasury.js`. Browsers have no direct access to the two payroll tables. `payroll_month` needs `payroll.view`; `set_employee_salary`, `record_payroll_adjustment` and `cancel_payroll_entry` need `payroll.edit`; paying an advance or a salary, or cancelling one, also needs `treasury.manage`. All three belong to management unless granted by name. Balances carry from month to month, and treasury movements never name the employee.
 
+### Enabling receipts (once per project)
+
+Run `supabase-010-receipts.sql` in the SQL Editor after `supabase-009-payroll.sql`, then publish `receipts.js`, `sales.js` and `styles.css`. Each shop's phone, address, closing line and printer address are read by its employees and saved through `save_shop_receipt` (`shop.settings`: management, manager, assistant). Only private network addresses are accepted.
+
+The receipt is drawn as a 576-dot picture and posted by the browser straight to the printer (`/cgi-bin/epos/service.cgi`, ePOS-Print XML); Supabase takes no part. On the printer: ePOS-Print on, device id `local_printer`, fixed IP address. On the devices:
+
+- Windows, Mac, Android: Chrome or Edge 142 or later calls the printer over http after the user allows local network access.
+- iPad, iPhone (and any Safari or Firefox): the printer is called over https, so its self-signed certificate must be installed and trusted on the device.
+- Any computer with Epson's driver can use the system print window instead.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
@@ -69,5 +79,5 @@ Run `supabase-009-payroll.sql` in the SQL Editor after `supabase-008-reports.sql
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
-- Not connected: editing shops and warehouses, and receipt printing.
+- Not connected: editing shops and warehouses. Receipt printing has not been tried on a real printer yet.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.
