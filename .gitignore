@@ -13,6 +13,8 @@
 !/inventory.js
 !/sales.js
 !/transfers.js
+!/treasury.js
+!/suppliers.js
 !/SUPABASE_SETUP.md
 !/supabase-initial-schema.sql
 !/supabase-002-employee-access.sql
@@ -20,6 +22,7 @@
 !/supabase-004-sales-cash.sql
 !/supabase-005-returns.sql
 !/supabase-006-transfers.sql
+!/supabase-007-treasury-suppliers.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/
