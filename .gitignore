@@ -16,6 +16,7 @@
 !/treasury.js
 !/suppliers.js
 !/reports.js
+!/payroll.js
 !/SUPABASE_SETUP.md
 !/supabase-initial-schema.sql
 !/supabase-002-employee-access.sql
@@ -25,6 +26,7 @@
 !/supabase-006-transfers.sql
 !/supabase-007-treasury-suppliers.sql
 !/supabase-008-reports.sql
+!/supabase-009-payroll.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/

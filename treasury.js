@@ -1,5 +1,5 @@
 // ---- Shop treasury: cash and bank, apart from the daily drawer (live, management) ----
-const TREASURY_KINDS = { session_close: 'إقفال الصندوق', deposit: 'إيداع', withdrawal: 'سحب', move: 'نقل بين الكاش والبنك', supplier_payment: 'دفعة لمورد', supplier_payment_cancelled: 'إلغاء دفعة مورد' };
+const TREASURY_KINDS = { session_close: 'إقفال الصندوق', deposit: 'إيداع', withdrawal: 'سحب', move: 'نقل بين الكاش والبنك', supplier_payment: 'دفعة لمورد', supplier_payment_cancelled: 'إلغاء دفعة مورد', payroll_payment: 'راتب أو سلفة', payroll_payment_cancelled: 'إلغاء راتب أو سلفة' };
 const TREASURY_ACCOUNTS = { cash: 'الكاش', bank: 'البنك' };
 const TREASURY_MOVES = {
   deposit_cash: ['إيداع في الكاش', null, 'cash'], deposit_bank: ['إيداع في البنك', null, 'bank'],
