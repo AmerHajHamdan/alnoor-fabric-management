@@ -166,3 +166,4 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .cost-box{background:#fbf8f3;border-radius:12px;padding:4px 14px 14px;margin:12px 0;display:grid;gap:8px;justify-items:start}.cost-box .field{width:100%;margin:8px 0 0}
 .import-map{grid-template-columns:repeat(3,minmax(0,1fr))}#import-screen ol{margin:0 0 10px}#shop-list h3{margin:6px 0 0}
 @media(max-width:800px){.import-map{grid-template-columns:minmax(0,1fr)}}
+.import-tags{border:1px solid #ddd0c4;border-radius:12px;padding:4px 14px 14px;margin:14px 0}.import-tags legend{font-weight:600;padding:0 6px}.import-tags label{min-height:44px;font-size:16px}

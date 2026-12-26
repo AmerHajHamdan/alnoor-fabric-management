@@ -21,6 +21,7 @@
 !/layout.js
 !/shops.js
 !/import.js
+!/marketers.js
 !/SUPABASE_SETUP.md
 !/supabase-initial-schema.sql
 !/supabase-002-employee-access.sql
@@ -34,6 +35,8 @@
 !/supabase-010-receipts.sql
 !/supabase-011-product-images.sql
 !/supabase-012-setup-costs-opening.sql
+!/supabase-013-customer-tags.sql
+!/supabase-014-collection-discount.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/

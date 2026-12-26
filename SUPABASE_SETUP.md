@@ -30,7 +30,7 @@ No customer information or real shop transactions are stored in this repository.
 
 - Connected: Supabase sign-in, shop/warehouse reads, customer files, employees with their shops and permissions, items, colours and stock quantities, and POS sales, invoices, collections, returns, transfers, cash sessions, expenses, shop treasuries, suppliers, reports and payroll.
 - Customer files: list, add, edit, archive and restore, guarded by `customer.manage` and the row policies. Totals are read from posted database invoices and their payments only; demo POS invoices never appear in them.
-- A customer's marketer must have an employee profile and an active `shop_memberships` row in the same shop; the `customers_shop_manage` policy rejects anyone else.
+- A customer may be linked to a marketer from the `marketers` list, kept through `save_marketer` (`customer.manage`).
 - Employees sign in with a number and a numeric code. Only company executives add employees, set shops, roles and permission exceptions, suspend accounts or reset codes. Changes are recorded in `audit_events`.
 
 ### Enabling stock (once per project)
@@ -78,6 +78,14 @@ Run `supabase-011-product-images.sql` in the SQL Editor after `supabase-010-rece
 ### Enabling shops, purchase prices and customer import (once per project)
 
 Run `supabase-012-setup-costs-opening.sql` in the SQL Editor after `supabase-011-product-images.sql`, before publishing the scripts, which read the new columns. Shops and warehouses are then written only through `save_shop` and `save_warehouse`. Purchase prices live in `product_costs`; each sale line keeps the price of its day in `invoice_line_costs`, which no browser can read. `profit_report` needs `profit.view`. `import_customers` and `set_opening_balance` are for company executives; an opening balance is an invoice of kind `opening`, without goods or a cash session, and it is collected with `record_collection`.
+
+### Enabling customer tags and marketers (once per project)
+
+Run `supabase-013-customer-tags.sql` in the SQL Editor after `supabase-012-setup-costs-opening.sql`, before publishing the scripts, which read `customers.tags`, `customers.marketer_id` and `marketers`. Marketers are not employees and have no account; `customers.marketer_user_id` is no longer used.
+
+### Enabling a discount while collecting (once per project)
+
+Run `supabase-014-collection-discount.sql` in the SQL Editor after `supabase-013-customer-tags.sql`, before publishing the scripts. `record_collection` takes an optional discount (needs `sale.discount`); it lowers the invoice total, and only the money received enters the drawer. It is refused on an invoice that has a return.
 
 ### Enabling employee sign-in (once per project)
 

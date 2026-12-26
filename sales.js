@@ -19,6 +19,7 @@ const SALES_ERRORS = {
   'payment exceeds balance': 'المبلغ أكبر من المتبقي على الفاتورة.',
   'expense details required': 'اكتب تفاصيل المصروف.',
   'invalid category': 'هذا التصنيف لم يعد متاحًا.',
+  'discount after return': 'على الفاتورة مرتجع، فلا يمكن خصم مبلغ منها عند التحصيل. سجّل الدفعة بلا خصم.',
   'return reason required': 'اكتب سبب المرتجع.',
   'return quantity too large': 'الكمية أكبر مما بقي على الفاتورة من هذا الصنف.',
   'return already pending': 'يوجد طلب مرتجع على هذه الفاتورة بانتظار الموافقة.',
@@ -426,19 +427,19 @@ window.renderLiveInvoices = async function () {
   document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الفواتير والتحصيل</h1><p>${branch === 'all' ? 'كل المحلات المتاحة لك' : escapeLiveText(shops[0]?.name)}</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="invoice-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>فواتير البيع</h2><span class="subtle" id="invoice-count">جارٍ التحميل…</span></div><div class="customer-filters"><button class="customer-filter" data-filter="unpaid">غير المدفوعة</button><button class="customer-filter" data-filter="all">الكل</button><button class="customer-filter" data-filter="returns" id="invoice-filter-returns">مرتجعات تنتظر</button></div></div><input class="search" id="sales-invoice-search" aria-label="بحث في الفواتير" placeholder="ابحث برقم الفاتورة أو العميل أو التاريخ"><div class="invoice-list" id="sales-invoice-list"></div></section><section class="card pos-panel" id="invoice-detail"><div class="subtle">اختر فاتورة لعرض تفاصيلها.</div></section></div>`;
   try {
     const ids = shops.map(shop => shop.id);
-    const [invoices, payments, customers, staff, returns, collectable, returnable, approvable] = ids.length ? await Promise.all([
+    const [invoices, payments, customers, staff, returns, collectable, returnable, approvable, discountable] = ids.length ? await Promise.all([
       fetchAllRows(() => db.from('invoices').select('id,shop_id,kind,invoice_number,customer_id,created_by,sale_date,created_at,subtotal_lyd,discount_lyd,total_lyd,returned_lyd,refunded_lyd').in('shop_id', ids).eq('state', 'posted').order('created_at', { ascending: false }).order('id')),
-      fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,received_by,received_at,created_at,amount_lyd,method').in('shop_id', ids).order('created_at').order('id')),
+      fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,received_by,received_at,created_at,amount_lyd,method,discount_lyd').in('shop_id', ids).order('created_at').order('id')),
       fetchAllRows(() => db.from('customers').select('id,name').in('shop_id', ids).order('id')),
       loadStaff(),
       fetchAllRows(() => db.from('return_requests').select('id,invoice_id,requested_by,approved_by,reason,state,refund_method,value_lyd,refund_lyd,decision_note,created_at,approved_at').in('shop_id', ids).order('created_at').order('id')),
-      ...['invoice.collect', 'return.request', 'return.approve'].map(code => shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: code }))
-    ]) : [[], [], [], new Map(), [], new Set(), new Set(), new Set()];
+      ...['invoice.collect', 'return.request', 'return.approve', 'sale.discount'].map(code => shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: code }))
+    ]) : [[], [], [], new Map(), [], new Set(), new Set(), new Set(), new Set()];
     if (request !== salesRequest || !document.getElementById('sales-invoice-list')) return;
     const names = new Map(customers.map(row => [row.id, row.name]));
     const paidRows = new Map();
     for (const payment of payments) paidRows.set(payment.invoice_id, [...(paidRows.get(payment.invoice_id) || []), payment]);
-    invoiceState = { ...invoiceState, staff, collectable, returnable, approvable, rows: invoices.map(invoice => {
+    invoiceState = { ...invoiceState, staff, collectable, returnable, approvable, discountable, rows: invoices.map(invoice => {
       const rows = paidRows.get(invoice.id) || [];
       const total = toCents(invoice.total_lyd);
       const returned = toCents(invoice.returned_lyd);
@@ -500,18 +501,42 @@ async function drawInvoice(invoice) {
   if (!current()) return;
   const tile = (label, cents) => `<div><small>${label}</small><b>${moneyText(cents)}</b></div>`;
   const blocked = mayCollect && (!session ? SALES_ERRORS['no open session'] : !session.joined ? SALES_ERRORS['not authorized on session'] : '');
-  const form = !mayCollect ? '' : blocked ? `<div class="hint">للتحصيل: ${blocked}</div>` : `<div data-form><h3>تحصيل دفعة</h3><div class="field"><label for="collect-amount">المبلغ (د.ل)</label><input id="collect-amount" inputmode="decimal" dir="ltr" value="${formatCents(invoice.due)}"></div><div class="field"><label for="collect-method">طريقة الدفع</label><select id="collect-method">${paymentOptions()}</select></div><button class="primary-btn" id="collect-save">تسجيل الدفعة بتاريخ اليوم</button></div>`;
-  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'opening' ? 'سجّله' : 'البائع'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : '<button class="secondary-btn" data-print="">طباعة الإيصال</button>'}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${PAYMENT_LABELS[payment.method]}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> <button class="secondary-btn" data-print="${payment.id}">سند قبض</button></span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
+  const mayDiscount = invoiceState.discountable.has(invoice.shop_id) && !invoice.returns.some(row => row.state !== 'rejected');
+  const form = !mayCollect ? '' : blocked ? `<div class="hint">للتحصيل: ${blocked}</div>` : `<div data-form><h3>تحصيل دفعة</h3><div class="field"><label for="collect-amount">المبلغ الذي استلمه المحل (د.ل)</label><input id="collect-amount" inputmode="decimal" dir="ltr" value="${formatCents(invoice.due)}"></div>${mayDiscount ? '<div class="field"><label for="collect-discount">خصم، مثل عمولة المسوق (د.ل، اختياري)</label><input id="collect-discount" inputmode="decimal" dir="ltr" placeholder="0"></div>' : ''}<div class="field"><label for="collect-method">طريقة الدفع</label><select id="collect-method">${paymentOptions()}</select></div><div class="hint" id="collect-summary" role="status"></div><button class="primary-btn" id="collect-save">تسجيل الدفعة بتاريخ اليوم</button></div>`;
+  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'opening' ? 'سجّله' : 'البائع'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : '<button class="secondary-btn" data-print="">طباعة الإيصال</button>'}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${PAYMENT_LABELS[payment.method]}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> <button class="secondary-btn" data-print="${payment.id}">سند قبض</button></span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
   bindReturns(invoice, lines, returnLines);
   panel.querySelectorAll('[data-print]').forEach(button => button.onclick = () => window.printReceipt(button, invoice.id, button.dataset.print));
   const save = document.getElementById('collect-save');
-  if (save) save.onclick = () => {
-    const cents = readCents('collect-amount');
-    if (!cents) return showSalesMessage(SALES_ERRORS['invalid payment']);
-    if (cents > invoice.due) return showSalesMessage(SALES_ERRORS['payment exceeds balance']);
-    sendSalesForm(save, 'record_collection', { p_invoice_id: invoice.id, p_amount: cents / 100, p_method: document.getElementById('collect-method').value, p_request_id: crypto.randomUUID() },
-      () => window.renderLiveInvoices(), () => `سُجّلت دفعة ${moneyText(cents)} على ${invoice.kind === 'opening' ? 'الرصيد السابق' : `الفاتورة ${invoice.invoice_number}`}.`);
+  if (!save) return;
+  const amount = document.getElementById('collect-amount');
+  const discount = document.getElementById('collect-discount');
+  let typed = false;
+  const read = () => {
+    const [cents, less] = [readCents('collect-amount'), discount ? readCents('collect-discount') : 0];
+    if (cents === null || less === null) return { problem: SALES_ERRORS['invalid amount'] };
+    if (!cents) return { problem: SALES_ERRORS['invalid payment'] };
+    if (cents + less > invoice.due) return { problem: less ? `المبلغ مع الخصم أكبر من المتبقي (${moneyText(invoice.due)}).` : SALES_ERRORS['payment exceeds balance'] };
+    return { cents, less };
   };
+  const update = () => {
+    const { problem, cents, less } = read();
+    save.disabled = Boolean(problem);
+    document.getElementById('collect-summary').textContent = problem || `${less ? `يستلم المحل ${moneyText(cents)}، ويُخصم ${moneyText(less)}. ينقص الدين ${moneyText(cents + less)}` : `ينقص الدين ${moneyText(cents)}`} ويبقى ${moneyText(invoice.due - cents - less)}.`;
+  };
+  amount.oninput = () => { typed = true; update(); };
+  if (discount) discount.oninput = () => {
+    // Until an amount is typed, it stands for the rest of the debt.
+    const less = readCents('collect-discount');
+    if (!typed && less !== null) amount.value = formatCents(Math.max(0, invoice.due - less));
+    update();
+  };
+  save.onclick = () => {
+    const { problem, cents, less } = read();
+    if (problem) return showSalesMessage(problem);
+    sendSalesForm(save, 'record_collection', { p_invoice_id: invoice.id, p_amount: cents / 100, p_method: document.getElementById('collect-method').value, p_request_id: crypto.randomUUID(), p_discount: less / 100 },
+      () => window.renderLiveInvoices(), () => `سُجّلت دفعة ${moneyText(cents)}${less ? ` وخصم ${moneyText(less)}` : ''} على ${invoice.kind === 'opening' ? 'الرصيد السابق' : `الفاتورة ${invoice.invoice_number}`}.`);
+  };
+  update();
 }
 
 const paymentOptions = selected => Object.entries(PAYMENT_LABELS).map(([value, label]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
