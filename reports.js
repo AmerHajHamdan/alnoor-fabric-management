@@ -1,6 +1,6 @@
 // ---- Reports (live) ----
 Object.assign(SALES_ERRORS, { 'invalid report': 'تحقق من الفترة: تاريخ البداية قبل النهاية أو يساويه.' });
-let reportState = { period: 'week', from: '', to: '', chosen: new Set(), variants: [], shops: [], staff: new Map(), today: '' };
+let reportState = { profit: new Set(), period: 'week', from: '', to: '', chosen: new Set(), variants: [], shops: [], staff: new Map(), today: '' };
 
 const reportDay = (day, add) => new Date(Date.parse(`${day}T00:00:00Z`) + add * 86400000).toISOString().slice(0, 10);
 // The work week runs from Saturday to Thursday; on Friday it is the week that has just ended.
@@ -25,16 +25,17 @@ window.renderLiveReports = async function () {
     const allowed = await shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'reports.view' });
     if (request !== salesRequest || !document.getElementById('report-screen')) return;
     if (!allowed.size) { document.getElementById('report-screen').innerHTML = '<section class="card pos-panel"><div class="empty-cart">لا تملك صلاحية عرض التقارير.</div></section>'; return; }
-    const [products, variants, staff, today] = await Promise.all([
+    const [products, variants, staff, today, profit] = await Promise.all([
       fetchAllRows(() => db.from('products').select('id,code,name').order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name').order('color_code').order('id')),
       loadStaff(),
-      callSales('business_today', {})
+      callSales('business_today', {}),
+      menuCan('profit.view') ? shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'profit.view' }) : new Set()
     ]);
     if (request !== salesRequest || !document.getElementById('report-screen')) return;
     const names = new Map(products.map((row, index) => [row.id, { ...row, index }]));
     Object.assign(reportState, {
-      staff, today, shops: shops.filter(shop => allowed.has(shop.id)),
+      staff, today, profit, shops: shops.filter(shop => allowed.has(shop.id)),
       variants: variants.filter(row => names.has(row.product_id)).map(row => { const product = names.get(row.product_id); return { id: row.id, index: product.index, label: reportItemName({ ...product, ...row }) }; }).sort((a, b) => a.index - b.index)
     });
   } catch (error) {
@@ -95,9 +96,11 @@ async function loadReport() {
   if (!reportState.from || !reportState.to || reportState.from > reportState.to) { output.innerHTML = ''; return showSalesMessage(SALES_ERRORS['invalid report']); }
   output.innerHTML = '<section class="card pos-panel"><div class="subtle">جارٍ حساب التقرير…</div></section>';
   try {
-    const report = await callSales('sales_report', { p_shop_ids: shops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to, p_variant_ids: reportState.chosen.size ? [...reportState.chosen] : null });
+    const profitShops = reportState.chosen.size ? [] : shops.filter(shop => reportState.profit.has(shop.id));
+    const [report, profit] = await Promise.all([callSales('sales_report', { p_shop_ids: shops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to, p_variant_ids: reportState.chosen.size ? [...reportState.chosen] : null }),
+      profitShops.length ? callSales('profit_report', { p_shop_ids: profitShops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to }) : null]);
     if (request !== salesRequest || !output.isConnected) return;
-    drawReport(output, report, shops);
+    drawReport(output, report, shops, profit, profitShops);
   } catch (error) {
     if (request !== salesRequest || !output.isConnected) return;
     output.innerHTML = '<section class="card pos-panel"><button class="secondary-btn" id="report-retry">إعادة المحاولة</button></section>';
@@ -106,7 +109,7 @@ async function loadReport() {
   }
 }
 
-function drawReport(output, report, shops) {
+function drawReport(output, report, shops, profit, profitShops) {
   const tile = (label, value) => `<div class="cash-tile"><small>${label}</small><b>${value}</b></div>`;
   const net = row => toCents(row.sold) - toCents(row.returned);
   const signed = cents => cents < 0 ? `<bdi dir="ltr">-${formatCents(-cents)}</bdi>` : formatCents(cents);
@@ -117,6 +120,14 @@ function drawReport(output, report, shops) {
   const discount = toCents(sales.gross) - toCents(sales.sold);
   const whole = 'received' in report;
   const parts = [`<section class="card pos-panel"><div class="cash-totals three">${tile('صافي المبيعات', moneyText(net(sales)))}${tile('عدد الفواتير', sales.invoices)}${tile('الخصومات', moneyText(discount))}${tile('المرتجعات', moneyText(toCents(sales.returned)))}</div><div class="subtle">صافي المبيعات بعد الخصم والمرتجعات، ويشمل البيع على الحساب. المرتجع يُحسب في يوم إتمامه.</div></section>`];
+  if (profit) {
+    const [value, cost, spent, unpriced] = ['value', 'cost', 'expenses', 'unpriced'].map(key => toCents(profit[key]));
+    const gain = row => toCents(row.value) - toCents(row.cost);
+    const money = cents => `${signed(cents)} د.ل`;
+    parts.push(`<section class="card pos-panel"><h2>الأرباح</h2><div class="cash-totals three">${tile('المبيعات', money(value))}${tile('سعر شرائها', money(cost))}${tile('الربح', money(value - cost))}${tile('المصاريف', money(spent))}${tile('الربح بعد المصاريف', money(value - cost - spent))}</div><div class="subtle">المصاريف هي المسجّلة في الصندوق. الرواتب غير محسوبة هنا.</div>${unpriced ? `<div class="hint">مبيعات بقيمة ${money(unpriced)} لأصناف بلا سعر شراء، وهي غير داخلة في الربح. اكتب سعر شرائها من شاشة المخزون.</div>` : ''}</section>`);
+    parts.push(table('ربح كل صنف', ['الصنف', 'الكمية', 'المبيعات', 'سعر الشراء', 'الربح (د.ل)'], profit.products.map(row => [escapeLiveText(`${row.code} · ${row.name}`), quantity(row.quantity, row.unit), signed(toCents(row.value)), ...(row.cost === null ? ['غير مسجّل', '—'] : [signed(toCents(row.cost)), signed(gain(row))])]), 'لا توجد مبيعات في هذه الفترة.'));
+    if (profitShops.length > 1) parts.push(table('ربح كل محل', ['المحل', 'الربح (د.ل)', 'المصاريف', 'بعد المصاريف'], profitShops.map(shop => { const row = profit.shops.find(item => item.shop_id === shop.id); return [escapeLiveText(receiptShopName(shop.name)), signed(gain(row)), formatCents(toCents(row.expenses)), signed(gain(row) - toCents(row.expenses))]; }), ''));
+  }
   if (whole) {
     const methods = Object.entries(PAYMENT_LABELS).map(([method, label]) => { const [received, refunded, spent] = [report.received, report.refunded, report.spent].map(part => toCents(part[method] || 0)); return [label, received, refunded, spent, received - refunded - spent]; });
     methods.push(['المجموع', ...[1, 2, 3, 4].map(column => methods.reduce((sum, row) => sum + row[column], 0))]);

@@ -1,7 +1,7 @@
 // ---- Menu: one list of screens, shown on top on a computer and at the bottom on a phone ----
 // Only what the employee can use is listed. This is for clarity; the database still decides every action.
 const MENU_ROLES = {
-  shop_manager: code => !['payroll.view', 'payroll.edit', 'treasury.manage', 'users.manage'].includes(code),
+  shop_manager: code => !['payroll.view', 'payroll.edit', 'treasury.manage', 'profit.view', 'users.manage'].includes(code),
   accountant: code => ['supplier.manage', 'expense.manage', 'reports.view'].includes(code),
   cashier: code => ['pos.sell', 'sale.discount', 'invoice.collect', 'cash.open', 'cash.close', 'expense.create', 'return.request'].includes(code)
 };

@@ -123,7 +123,7 @@ const receiptFoot = settings => [
 // Read fresh each time, so a reprint shows what has been collected or returned since.
 async function loadReceipt(invoiceId, paymentId) {
   const [{ data: invoice, error }, lines, payments, staff] = await Promise.all([
-    db.from('invoices').select('id,shop_id,invoice_number,customer_id,created_by,created_at,subtotal_lyd,discount_lyd,total_lyd,returned_lyd,refunded_lyd').eq('id', invoiceId).single(),
+    db.from('invoices').select('id,shop_id,kind,invoice_number,customer_id,created_by,created_at,subtotal_lyd,discount_lyd,total_lyd,returned_lyd,refunded_lyd').eq('id', invoiceId).single(),
     fetchAllRows(() => db.from('invoice_lines').select('id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity,unit_price_lyd,line_total_lyd').eq('invoice_id', invoiceId).order('product_code_snapshot').order('color_code_snapshot').order('id')),
     fetchAllRows(() => db.from('customer_payments').select('id,received_by,created_at,amount_lyd,method').eq('invoice_id', invoiceId).order('created_at').order('id')),
     loadStaff()
@@ -143,10 +143,10 @@ async function loadReceipt(invoiceId, paymentId) {
   const rows = payment ? [
     ...receiptHead(settings, shopName, 'سند قبض'),
     { text: `التاريخ: ${receiptTime(payment.created_at)}` }, ...customerLine,
-    { text: `عن الفاتورة: ${ltrText(invoice.invoice_number)}` }, { text: `المستلم: ${staffName(staff, payment.received_by)}` },
+    { text: invoice.kind === 'opening' ? 'عن: رصيد سابق' : `عن الفاتورة: ${ltrText(invoice.invoice_number)}` }, { text: `المستلم: ${staffName(staff, payment.received_by)}` },
     { rule: true },
     { label: `المقبوض ${PAYMENT_LABELS[payment.method]}`, value: moneyText(toCents(payment.amount_lyd)), size: 28, bold: true },
-    { label: 'المتبقي على الفاتورة الآن', value: moneyText(due) },
+    { label: invoice.kind === 'opening' ? 'المتبقي من الرصيد السابق' : 'المتبقي على الفاتورة الآن', value: moneyText(due) },
     ...receiptFoot(settings)
   ] : [
     ...receiptHead(settings, shopName, `فاتورة بيع ${ltrText(invoice.invoice_number)}`),

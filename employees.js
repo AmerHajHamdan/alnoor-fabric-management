@@ -4,7 +4,7 @@ const EMPLOYEE_PERMISSIONS = {
   'pos.sell': 'البيع', 'sale.discount': 'الخصم عند البيع', 'invoice.collect': 'تحصيل الفواتير', 'invoice.edit': 'تعديل الفواتير', 'cash.open': 'فتح الصندوق', 'cash.close': 'إقفال الصندوق',
   'cash.authorize': 'تخويل الموظفين على الصندوق', 'expense.create': 'تسجيل مصروف', 'expense.manage': 'إدارة المصاريف', 'customer.manage': 'إدارة العملاء',
   'inventory.transfer': 'تحويل المخزون', 'inventory.adjust': 'إدخال المخزون وجرده', 'return.request': 'طلب مرتجع', 'return.approve': 'اعتماد المرتجع', 'supplier.manage': 'إدارة الموردين', 'treasury.manage': 'خزينة المحل والدفع للموردين',
-  'reports.view': 'عرض التقارير', 'shop.settings': 'إعدادات المحل', 'payroll.view': 'عرض الرواتب', 'payroll.edit': 'تعديل الرواتب'
+  'reports.view': 'عرض التقارير', 'shop.settings': 'إعدادات المحل', 'profit.view': 'سعر الشراء والأرباح', 'payroll.view': 'عرض الرواتب', 'payroll.edit': 'تعديل الرواتب'
 };
 const EMPLOYEE_ERRORS = {
   weak_pin: 'الرمز ضعيف. استخدم 6 إلى 12 رقمًا، وتجنب التكرار والتسلسل مثل 111111 أو 123456.',

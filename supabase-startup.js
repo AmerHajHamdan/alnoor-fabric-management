@@ -107,7 +107,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=13'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=14'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -152,7 +152,7 @@ async function restoreSession() {
 restoreSession();
 
 // ---- Customers (live) ----
-const CUSTOMER_COLUMNS = 'id,shop_id,name,phone,area,payment_term_days,marketer_user_id,notes,archived_at,created_at';
+const CUSTOMER_COLUMNS = 'id,shop_id,name,phone,area,payment_term_days,marketer_user_id,notes,archived_at,created_at,previous_purchases_lyd';
 const PAGE_SIZE = 1000;
 let liveCustomerState = { rows: [], invoices: [], paidByInvoice: new Map(), employees: [], shopMembers: new Set(), writableShops: new Set(), filter: 'active', selectedId: null };
 let liveCustomerRequest = 0;
@@ -203,7 +203,7 @@ window.renderLiveCustomers = async function () {
       const [writable, rows, invoices, payments, employees, members] = await Promise.all([
         shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'customer.manage' }),
         fetchAllRows(() => db.from('customers').select(CUSTOMER_COLUMNS).in('shop_id', shopIds).order('name').order('id')),
-        fetchAllRows(() => db.from('invoices').select('id,invoice_number,customer_id,sale_date,total_lyd,returned_lyd,refunded_lyd').in('shop_id', shopIds).eq('state', 'posted').order('sale_date', { ascending: false }).order('id')),
+        fetchAllRows(() => db.from('invoices').select('id,kind,invoice_number,customer_id,sale_date,total_lyd,returned_lyd,refunded_lyd').in('shop_id', shopIds).eq('state', 'posted').order('sale_date', { ascending: false }).order('id')),
         fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd').in('shop_id', shopIds).order('id')),
         fetchAllRows(() => db.from('employee_profiles').select('user_id,full_name,active').eq('company_id', window.AlnoorLiveContext.companyId).order('full_name').order('user_id')),
         fetchAllRows(() => db.from('shop_memberships').select('shop_id,user_id').in('shop_id', shopIds).eq('active', true).order('shop_id').order('user_id'))
@@ -249,6 +249,10 @@ window.renderLiveCustomers = async function () {
   if (loaded.writable.size) {
     document.getElementById('live-customer-toolbar').insertAdjacentHTML('afterbegin', '<button class="primary-btn" id="live-customer-add">إضافة عميل</button>');
     document.getElementById('live-customer-add').onclick = () => showLiveCustomerForm();
+  }
+  if (isManagement()) {
+    document.getElementById('live-customer-toolbar').insertAdjacentHTML('beforeend', '<button class="secondary-btn" id="customers-import">استيراد من أودو</button>');
+    document.getElementById('customers-import').onclick = () => window.renderCustomerImport();
   }
   const selected = loaded.rows.find(row => row.id === liveCustomerState.selectedId) || loaded.rows.find(row => matchesLiveFilter(row));
   liveCustomerState.selectedId = selected?.id || null;
@@ -324,8 +328,19 @@ function drawLiveCustomerProfile(customerId) {
   const termDays = Number(customer.payment_term_days);
   const detail = (label, value) => `<div><small>${label}</small><b>${escapeLiveText(value)}</b></div>`;
   document.getElementById('live-profile-name').textContent = customer.name;
-  document.getElementById('live-customer-profile').innerHTML = `<div class="profile-details">${detail('المحل', shop?.name || '—')}${detail('الهاتف', customer.phone || '—')}${detail('المدينة / المنطقة', customer.area || '—')}${detail('المسوق المسؤول', marketerText)}${detail('شروط الدفع', termDays ? `${termDays} يوم` : 'الدفع عند البيع')}${detail('الحالة', customer.archived_at ? 'مؤرشف' : 'نشط')}${detail('عدد الفواتير المسجلة', totals.invoices.length)}${detail('إجمالي الفواتير', `${formatCents(totals.total)} د.ل`)}${detail('إجمالي المقبوض', `${formatCents(totals.paid)} د.ل`)}${detail('المستحق عليه', `${formatCents(totals.due)} د.ل`)}</div><div class="subtle">ملاحظات: ${escapeLiveText(customer.notes || 'لا توجد ملاحظات')}</div><div class="customer-history"><h3>الفواتير</h3>${totals.invoices.map(invoice => `<div class="collection-item"><span>${escapeLiveText(invoice.invoice_number)}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></div>`).join('') || '<div class="subtle">لا توجد فواتير في قاعدة البيانات. فواتير نقطة البيع التجريبية لا تظهر هنا.</div>'}</div>`;
+  document.getElementById('live-customer-profile').innerHTML = `<div class="profile-details">${detail('المحل', shop?.name || '—')}${detail('الهاتف', customer.phone || '—')}${detail('المدينة / المنطقة', customer.area || '—')}${detail('المسوق المسؤول', marketerText)}${detail('شروط الدفع', termDays ? `${termDays} يوم` : 'الدفع عند البيع')}${detail('الحالة', customer.archived_at ? 'مؤرشف' : 'نشط')}${detail('عدد الفواتير المسجلة', totals.invoices.length)}${detail('إجمالي الفواتير', `${formatCents(totals.total)} د.ل`)}${detail('إجمالي المقبوض', `${formatCents(totals.paid)} د.ل`)}${detail('المستحق عليه', `${formatCents(totals.due)} د.ل`)}${customer.previous_purchases_lyd ? detail('مشترياته قبل النظام', `${formatCents(toCents(customer.previous_purchases_lyd))} د.ل`) : ''}</div><div class="subtle">ملاحظات: ${escapeLiveText(customer.notes || 'لا توجد ملاحظات')}</div><div class="customer-history"><h3>الفواتير</h3>${totals.invoices.map(invoice => `<div class="collection-item"><span>${escapeLiveText(invoiceName(invoice))}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></div>`).join('') || '<div class="subtle">لا توجد فواتير بعد.</div>'}</div>`;
   const canManage = liveCustomerState.writableShops.has(customer.shop_id);
+  if (isManagement()) document.getElementById('live-customer-profile').insertAdjacentHTML('beforeend', `<details><summary>الدين السابق قبل هذا النظام</summary><div class="field"><label for="opening-amount">المبلغ الذي كان على العميل (د.ل)</label><input id="opening-amount" inputmode="decimal" dir="ltr" value="${formatCents(toCents(totals.invoices.find(invoice => invoice.kind === 'opening')?.total_lyd || 0))}"></div><button class="secondary-btn" id="opening-save">حفظ الدين السابق</button></details>`);
+  document.getElementById('opening-save')?.addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const amount = readCents('opening-amount');
+    if (amount === null) return showLiveMessage(SALES_ERRORS['invalid opening balance']);
+    button.disabled = true;
+    try { await callSales('set_opening_balance', { p_customer_id: customer.id, p_amount: amount / 100 }); } catch (error) { if (button.isConnected) { button.disabled = false; showLiveMessage(salesErrorText(error)); } return; }
+    if (!button.isConnected) return;
+    await window.renderLiveCustomers();
+    showLiveMessage('حُفظ الدين السابق.');
+  });
   document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="secondary-btn" id="live-customer-edit">تعديل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>` : '<span class="subtle">عرض فقط</span>';
   if (canManage) {
     document.getElementById('live-customer-edit').onclick = () => showLiveCustomerForm(customer);

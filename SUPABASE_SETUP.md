@@ -12,7 +12,7 @@ This file contains the first PostgreSQL schema migration for Alnoor. It is a dev
 
 ## Before connecting the POS
 
-The app connects sign-in, shop/warehouse reads, customer files, employees and stock. Sales, returns, transfers, cash, treasury, suppliers, reports and payroll are connected too; see the status below. Editing shops and warehouses in the browser is demo-only.
+The app connects sign-in, shop/warehouse reads, customer files, employees and stock. Sales, returns, transfers, cash, treasury, suppliers, reports and payroll are connected too; see the status below.
 
 The first migration restricts direct browser writes to stock balances and customer payments. It provides `post_sale_invoice` to validate and post a draft sale, deduct stock, record stock movements and include immediate payment entries atomically. `record_customer_payment` applies a later payment to the original posted invoice and checks its remaining balance within the selected open shop session. Supplier payments now validate the outstanding balance independently in LYD and USD. Transfer send/receive, paired intershop cash payment and cash-session close are also implemented as server procedures. Closing totals reconcile cash and card amounts by currency without converting LYD and USD; current customer receipts and expenses are LYD, while supplier payments preserve both currencies. Return approval/refund, user provisioning, and browser integration still need implementation before production use.
 
@@ -75,6 +75,10 @@ The receipt is drawn as a 576-dot picture and posted by the browser straight to 
 
 Run `supabase-011-product-images.sql` in the SQL Editor after `supabase-010-receipts.sql`, then publish `inventory.js`, `sales.js` and `styles.css`; the new scripts read `products.image_path`, so the SQL must come first. It creates the public Storage bucket `product-images` (JPEG only, 400 KB at most) and lets company executives add and delete files under their own products. The browser shrinks a photo to 520 pixels before sending it. A replaced picture is deleted; a file left behind by a lost connection does no harm.
 
+### Enabling shops, purchase prices and customer import (once per project)
+
+Run `supabase-012-setup-costs-opening.sql` in the SQL Editor after `supabase-011-product-images.sql`, before publishing the scripts, which read the new columns. Shops and warehouses are then written only through `save_shop` and `save_warehouse`. Purchase prices live in `product_costs`; each sale line keeps the price of its day in `invoice_line_costs`, which no browser can read. `profit_report` needs `profit.view`. `import_customers` and `set_opening_balance` are for company executives; an opening balance is an invoice of kind `opening`, without goods or a cash session, and it is collected with `record_collection`.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
@@ -83,5 +87,5 @@ Run `supabase-011-product-images.sql` in the SQL Editor after `supabase-010-rece
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
-- Not connected: editing shops and warehouses. Receipt printing has not been tried on a real printer yet.
+- Receipt printing has not been tried on a real printer yet.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.

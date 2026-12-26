@@ -19,6 +19,8 @@
 !/payroll.js
 !/receipts.js
 !/layout.js
+!/shops.js
+!/import.js
 !/SUPABASE_SETUP.md
 !/supabase-initial-schema.sql
 !/supabase-002-employee-access.sql
@@ -31,6 +33,7 @@
 !/supabase-009-payroll.sql
 !/supabase-010-receipts.sql
 !/supabase-011-product-images.sql
+!/supabase-012-setup-costs-opening.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/

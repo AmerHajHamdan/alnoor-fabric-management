@@ -162,3 +162,7 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .picture-pick{position:relative;display:grid;place-items:center;min-height:46px;padding:0 16px;border:1px solid #cdbfb4;border-radius:10px;background:#fff;color:#612742;font-size:16px;font-weight:600;cursor:pointer}
 .picture-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}.picture-pick:focus-within{outline:3px solid #c98a3c;outline-offset:2px}.picture-pick.busy{opacity:.5}
 @media(max-width:560px){#sale-products .sale-card:has(.pic){grid-template-columns:60px minmax(0,1fr) auto}#sale-products .sale-card:has(.pic)>strong,#sale-products .sale-card:has(.pic)>b{grid-column:2}#sale-products .sale-card>.pic{grid-column:1;grid-row:1/3;place-content:center;text-align:center;width:60px;height:60px;margin:0;border-radius:10px;font-size:12px}#sale-products .sale-card:has(.pic)>span:last-child{grid-column:3}}
+
+.cost-box{background:#fbf8f3;border-radius:12px;padding:4px 14px 14px;margin:12px 0;display:grid;gap:8px;justify-items:start}.cost-box .field{width:100%;margin:8px 0 0}
+.import-map{grid-template-columns:repeat(3,minmax(0,1fr))}#import-screen ol{margin:0 0 10px}#shop-list h3{margin:6px 0 0}
+@media(max-width:800px){.import-map{grid-template-columns:minmax(0,1fr)}}
