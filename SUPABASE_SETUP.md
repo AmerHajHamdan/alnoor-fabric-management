@@ -39,7 +39,7 @@ Run `supabase-003-inventory.sql` in the SQL Editor after `supabase-002-employee-
 
 ### Enabling sales and cash (once per project)
 
-Run `supabase-004-sales-cash.sql` in the SQL Editor after `supabase-003-inventory.sql`. The browser can no longer write invoices, payments, expenses or sessions directly; it calls `open_cash_session`, `authorize_session_member`, `record_sale`, `record_collection`, `record_expense` and `close_cash_session`. Prices, invoice numbers and dates (Libya time) are set by the database, and a repeated request is recorded once. Whoever opens a session is on it; a manager adds others (`cash.authorize`). `sale.discount` is on for everyone who sells and can be refused per employee. The supplier-payment and transfer-payment functions are closed until their screens are connected. Sessions and invoices do not record a POS device yet.
+Run `supabase-004-sales-cash.sql` in the SQL Editor after `supabase-003-inventory.sql`. The browser can no longer write invoices, payments, expenses or sessions directly; it calls `open_cash_session`, `authorize_session_member`, `record_sale`, `record_collection`, `record_expense` and `close_cash_session`. Prices, invoice numbers and dates (Libya time) are set by the database, and a repeated request is recorded once. Since 018, everyone who works in the shop uses its open session. `sale.discount` is on for everyone who sells and can be refused per employee. The supplier-payment and transfer-payment functions are closed until their screens are connected. Sessions and invoices do not record a POS device yet.
 
 ### Enabling returns (once per project)
 
@@ -98,6 +98,10 @@ Run `supabase-016-launch.sql` in the SQL Editor after `supabase-015-stock-import
 ### Customer deposits (once per project)
 
 Run `supabase-017-customer-deposits.sql` in the SQL Editor after `supabase-016-launch.sql`, before publishing the scripts. It adds money a customer leaves with the shop before buying: the deposit enters the open drawer on that day, and using it later pays an invoice with the method `deposit` without touching a drawer. Whoever may collect payments may take a deposit; handing money back needs the permission to approve returns.
+
+### Open session for the whole shop (once per project)
+
+Run `supabase-018-open-session-for-all.sql` in the SQL Editor after `supabase-017-customer-deposits.sql`, before publishing the scripts. Everyone who works in a shop uses its open cash session without being added to it. Their own permissions still decide what they may do.
 
 ### Enabling employee sign-in (once per project)
 

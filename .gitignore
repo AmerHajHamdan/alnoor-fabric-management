@@ -42,6 +42,7 @@
 !/supabase-015-stock-import.sql
 !/supabase-016-launch.sql
 !/supabase-017-customer-deposits.sql
+!/supabase-018-open-session-for-all.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
