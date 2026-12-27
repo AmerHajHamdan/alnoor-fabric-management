@@ -17,6 +17,9 @@ function showAuthMessage(message, isError = true) {
   output.style.color = isError ? '#9a3f45' : '#36754a';
 }
 
+// The server answered and this account may not enter. Any other failure keeps the session.
+class AccountRefused extends Error {}
+
 async function loadCompanyData(user) {
   const membershipResult = await db
     .from('company_memberships')
@@ -30,8 +33,8 @@ async function loadCompanyData(user) {
   if (profileResult.error) throw profileResult.error;
   const membership = membershipResult.data;
   const profile = profileResult.data;
-  if (!membership && !profile) throw new Error('هذا الحساب غير مربوط بشركة النور بعد. اطلب من الإدارة تفعيل عضويتك.');
-  if (!membership && !profile.active) throw new Error('هذا الحساب موقوف. راجع الإدارة.');
+  if (!membership && !profile) throw new AccountRefused('هذا الحساب غير مربوط بشركة النور بعد. اطلب من الإدارة تفعيل عضويتك.');
+  if (!membership && !profile.active) throw new AccountRefused('هذا الحساب موقوف. راجع الإدارة.');
 
   const companyId = membership?.company_id || profile.company_id;
   const [shopsResult, warehousesResult] = await Promise.all([
@@ -40,7 +43,7 @@ async function loadCompanyData(user) {
   ]);
   if (shopsResult.error) throw shopsResult.error;
   if (warehousesResult.error) throw warehousesResult.error;
-  if (!membership && !shopsResult.data.length) throw new Error('حسابك غير مرتبط بأي محل. راجع الإدارة.');
+  if (!membership && !shopsResult.data.length) throw new AccountRefused('حسابك غير مرتبط بأي محل. راجع الإدارة.');
 
   const demo = window.AlnoorDemo;
   demo.shops.splice(0, demo.shops.length, ...shopsResult.data.map(shop => ({
@@ -86,7 +89,7 @@ function showPinChange() {
       button.disabled = false;
       return showAuthMessage(error.code === 'same_password' ? 'اختر رمزًا مختلفًا عن الرمز المؤقت.' : `تعذر حفظ الرمز: ${error.message}`);
     }
-    try { await startApp(data.user); } catch (loadError) { button.disabled = false; showAuthMessage(loadError.message); }
+    try { await startApp(data.user); } catch (loadError) { button.disabled = false; await showLoadFailure(loadError); }
   };
 }
 
@@ -95,6 +98,25 @@ function signInErrorText(error) {
   if (error.status === 429) return 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.';
   if (error.code === 'invalid_credentials' || error.status === 400) return 'الرقم أو الرمز غير صحيح. نسيت الرمز؟ اطلب من الإدارة إعادة ضبطه.';
   return 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.';
+}
+
+// Only a refused account is signed out, and only on this device.
+async function showLoadFailure(error) {
+  document.body.classList.add('auth-required');
+  if (error instanceof AccountRefused) {
+    await db.auth.signOut({ scope: 'local' });
+    return showAuthMessage(error.message);
+  }
+  showAuthMessage(`تعذر تحميل البيانات، وما زلت مسجّل الدخول. تحقق من الإنترنت ثم أعد المحاولة.${error?.code ? ` (${error.message})` : ''}`);
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'secondary-btn';
+  retry.style.cssText = 'display:block;margin-top:10px';
+  retry.textContent = 'إعادة المحاولة';
+  // The library repeats a failed renewal's answer for a while; a fresh page asks the server again.
+  const freshPage = error?.name === 'AuthRetryableFetchError';
+  retry.onclick = () => freshPage && navigator.onLine ? window.location.reload() : restoreSession();
+  document.getElementById('auth-message').append(retry);
 }
 
 async function startApp(user) {
@@ -107,7 +129,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=17'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=18'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -132,21 +154,21 @@ document.getElementById('auth-form').addEventListener('submit', async event => {
   try {
     await startApp(data.user);
   } catch (loadError) {
-    await db.auth.signOut();
-    document.body.classList.add('auth-required');
-    showAuthMessage(loadError.message || 'تعذر تحميل بيانات الشركة.');
+    await showLoadFailure(loadError);
     button.disabled = false;
   }
 });
 
 async function restoreSession() {
-  const { data: sessionData } = await db.auth.getSession();
-  if (!sessionData.session) return;
+  showAuthMessage('جارٍ تحميل البيانات…', false);
   try {
-    await startApp(sessionData.session.user);
+    // An expired session cannot be renewed offline; it stays saved and is reported as an error.
+    const { data, error } = await db.auth.getSession();
+    if (error?.name === 'AuthRetryableFetchError') throw error;
+    if (!data.session) return showAuthMessage('');
+    await startApp(data.session.user);
   } catch (error) {
-    await db.auth.signOut();
-    showAuthMessage(error.message || 'تعذر تحميل بيانات الشركة.');
+    await showLoadFailure(error);
   }
 }
 restoreSession();
