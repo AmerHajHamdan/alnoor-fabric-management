@@ -109,3 +109,12 @@ Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can
 ## Web page hosting
 
 The page is served by the Cloudflare Worker `alnoor-app` at `https://app.nourtextiles.com`, from the files that `.assetsignore` lets through; `wrangler.jsonc` holds the settings and `_headers` the response headers. `manage-employee` accepts calls only from the addresses in its `ALLOWED_ORIGINS`: deploy the function again after changing them.
+
+## Test copy
+
+`https://test.nourtextiles.com` is the same page with a teal bar that says «نسخة تجريبية». It uses its own Supabase project and made-up data, so nothing done there reaches the real records. `supabase-startup.js` picks the project by the page address.
+
+- Push a change to the `test` branch first: Cloudflare publishes it to the test copy (Worker `alnoor-test`). Merge it into `main` only after it works there and the change is approved.
+- Run a new SQL file in the test project first, then in the real one.
+- To build the test project from nothing: run the numbered SQL files in order, add one user under Authentication, run `supabase-test-data.sql`, and deploy `manage-employee`. The data file refuses to run where a company already exists.
+- A free project pauses after a week without use. Open it in the Supabase dashboard and press Restore.

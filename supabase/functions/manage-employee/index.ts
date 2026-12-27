@@ -2,8 +2,10 @@
 // The secret key stays here; every permission check runs in the database as the caller.
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
-// The old address stays until every device has moved to the new one.
-const ALLOWED_ORIGINS = ['https://app.nourtextiles.com', 'https://amerhajhamdan.github.io'];
+// The old address stays until every device has moved to the new one. The test project accepts only the test copy.
+const ALLOWED_ORIGINS = Deno.env.get('SUPABASE_URL') === 'https://pbnyiljmscsjlbalgtte.supabase.co'
+  ? ['https://app.nourtextiles.com', 'https://amerhajhamdan.github.io']
+  : ['https://test.nourtextiles.com'];
 const corsFor = (request: Request) => ({
   'Access-Control-Allow-Origin': ALLOWED_ORIGINS.find(origin => origin === request.headers.get('Origin')) || ALLOWED_ORIGINS[0],
   'Vary': 'Origin',

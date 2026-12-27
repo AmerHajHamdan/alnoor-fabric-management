@@ -41,6 +41,7 @@
 !/supabase-014-collection-discount.sql
 !/supabase-015-stock-import.sql
 !/supabase-016-launch.sql
+!/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/

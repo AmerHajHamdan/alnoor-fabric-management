@@ -45,6 +45,7 @@ body{font-family:"IBM Plex Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe 
 [hidden]{display:none!important}
 .shell{--top:64px;min-height:100vh}
 .top{position:sticky;top:0;z-index:5;min-height:var(--top);background:#612742;color:#fff;display:flex;align-items:center;gap:14px;padding:8px 24px}
+.test-copy .top{background:#0b5563}.test-copy .auth-gate{background:#d5e9ec}
 .logo{font-size:20px;white-space:nowrap}
 .nav{display:flex;gap:2px;margin-inline-end:auto}
 .nav>button,.nav-toggle{border:0;border-radius:10px;min-height:44px;padding:0 13px;background:transparent;color:#fff;font-size:16px;font-weight:600;white-space:nowrap}

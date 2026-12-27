@@ -1,5 +1,13 @@
-const SUPABASE_URL = 'https://pbnyiljmscsjlbalgtte.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Kv63OlTBnH7XLxM_TboLsw_fmlSgHKz';
+// The test copy has its own project and made-up data. Every other address uses the real one.
+const TEST_COPY = window.location.hostname === 'test.nourtextiles.com';
+const [SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY] = TEST_COPY
+  ? ['https://TEST_REF.supabase.co', 'TEST_KEY']
+  : ['https://pbnyiljmscsjlbalgtte.supabase.co', 'sb_publishable_Kv63OlTBnH7XLxM_TboLsw_fmlSgHKz'];
+if (TEST_COPY) {
+  document.title = 'نسخة تجريبية';
+  document.body.classList.add('test-copy');
+  document.querySelectorAll('.logo,.auth-brand b').forEach(name => { name.textContent = 'نسخة تجريبية'; });
+}
 // The CDN build declares a global `supabase`, so the client needs a different name.
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
@@ -129,7 +137,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=18'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=19'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
