@@ -119,3 +119,6 @@ function drawAccount() {
 }
 
 window.openFirstPage = () => { if (menuPages.length) openNavPage(menuPages[0].page); else document.querySelector('.page').innerHTML = '<div class="empty-cart">لا توجد شاشات متاحة لحسابك. راجع الإدارة.</div>'; };
+
+// Safari on older iPads ignores touch-action for two fingers, so its own zoom gesture is stopped too.
+['gesturestart', 'gesturechange'].forEach(name => document.addEventListener(name, event => event.preventDefault(), { passive: false }));
