@@ -107,6 +107,10 @@ Run `supabase-018-open-session-for-all.sql` in the SQL Editor after `supabase-01
 
 Run `supabase-019-customer-at-sale.sql` in the SQL Editor after `supabase-018-open-session-for-all.sql`, before publishing the scripts. `create_sale_customer` lets whoever may sell add a customer (name, phone, area) to that shop, and refuses a phone already used there. Changing customers still needs `customer.manage`.
 
+### Returns without approval (once per project)
+
+Run `supabase-020-return-at-once.sql` in the SQL Editor after `supabase-019-customer-at-sale.sql`, before publishing the scripts. Whoever has `return.request` completes a return in one step through `record_return`. `return.approve` now only decides who may hand a customer's deposit back.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.

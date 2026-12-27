@@ -44,6 +44,7 @@
 !/supabase-017-customer-deposits.sql
 !/supabase-018-open-session-for-all.sql
 !/supabase-019-customer-at-sale.sql
+!/supabase-020-return-at-once.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/

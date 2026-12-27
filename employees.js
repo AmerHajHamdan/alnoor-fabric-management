@@ -3,7 +3,7 @@ const EMPLOYEE_ROLES = { cashier: 'كاشير / موظف', shop_manager: 'مدي
 const EMPLOYEE_PERMISSIONS = {
   'pos.sell': 'البيع', 'sale.discount': 'الخصم عند البيع', 'invoice.collect': 'تحصيل الفواتير', 'invoice.edit': 'تعديل الفواتير', 'cash.open': 'فتح الصندوق', 'cash.close': 'إقفال الصندوق',
   'expense.create': 'تسجيل مصروف', 'expense.manage': 'إدارة المصاريف', 'customer.manage': 'إدارة العملاء',
-  'inventory.transfer': 'تحويل المخزون', 'inventory.adjust': 'إدخال المخزون وجرده', 'return.request': 'طلب مرتجع', 'return.approve': 'اعتماد المرتجع', 'supplier.manage': 'إدارة الموردين', 'treasury.manage': 'خزينة المحل والدفع للموردين',
+  'inventory.transfer': 'تحويل المخزون', 'inventory.adjust': 'إدخال المخزون وجرده', 'return.request': 'إرجاع البضاعة', 'return.approve': 'رد رصيد العميل له', 'supplier.manage': 'إدارة الموردين', 'treasury.manage': 'خزينة المحل والدفع للموردين',
   'reports.view': 'عرض التقارير', 'shop.settings': 'إعدادات المحل', 'profit.view': 'سعر الشراء والأرباح', 'payroll.view': 'عرض الرواتب', 'payroll.edit': 'تعديل الرواتب'
 };
 const EMPLOYEE_ERRORS = {

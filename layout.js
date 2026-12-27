@@ -10,7 +10,7 @@ MENU_ROLES.assistant_manager = MENU_ROLES.shop_manager;
 const MENU_PAGES = [
   { page: 'الرئيسية', icon: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6', needs: ['reports.view'] },
   { page: 'نقطة البيع', name: 'البيع', icon: 'M4 7h16l-1.5 9h-13zM8 20h.01M16 20h.01', needs: ['pos.sell'] },
-  { page: 'الفواتير', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', needs: ['pos.sell', 'invoice.collect', 'return.approve', 'reports.view'] },
+  { page: 'الفواتير', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', needs: ['pos.sell', 'invoice.collect', 'return.request', 'reports.view'] },
   { page: 'العملاء', icon: 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.5-7 8-7s8 3 8 7', needs: ['pos.sell', 'invoice.collect', 'customer.manage'], later: true },
   { page: 'التقارير', icon: 'M5 20V10M12 20V4M19 20v-7', needs: ['reports.view'] },
   { page: 'المخزون والأصناف', name: 'الأصناف والكميات', short: 'المخزون', about: 'الأسعار والألوان وما في كل مخزن', group: 'المخزون', needs: ['inventory.adjust', 'reports.view'] },

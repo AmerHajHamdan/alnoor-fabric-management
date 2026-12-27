@@ -26,7 +26,7 @@ const SALES_ERRORS = {
   'discount after return': 'على الفاتورة مرتجع، فلا يمكن خصم مبلغ منها عند التحصيل. سجّل الدفعة بلا خصم.',
   'return reason required': 'اكتب سبب المرتجع.',
   'return quantity too large': 'الكمية أكبر مما بقي على الفاتورة من هذا الصنف.',
-  'return already pending': 'يوجد طلب مرتجع على هذه الفاتورة بانتظار الموافقة.',
+  'return already pending': 'على هذه الفاتورة طلب مرتجع سابق لم يكتمل. أكمله أو ارفضه أولًا.',
   'return already decided': 'اتُّخذ القرار في هذا الطلب من قبل.',
   'refund changed': 'سُجّلت دفعة جديدة فتغيّر المبلغ المردود. راجعه ثم وافق مرة أخرى.',
   'employee is not active in this shop': 'هذا الموظف غير نشط في المحل.'
@@ -516,20 +516,20 @@ window.renderLiveInvoices = async function () {
   document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الفواتير والتحصيل</h1><p>${branch === 'all' ? 'كل المحلات المتاحة لك' : escapeLiveText(shops[0]?.name)}</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="invoice-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>فواتير البيع</h2><span class="subtle" id="invoice-count">جارٍ التحميل…</span></div><div class="customer-filters"><button class="customer-filter" data-filter="unpaid">غير المدفوعة</button><button class="customer-filter" data-filter="all">الكل</button><button class="customer-filter" data-filter="returns" id="invoice-filter-returns">مرتجعات تنتظر</button></div></div><input class="search" id="sales-invoice-search" aria-label="بحث في الفواتير" placeholder="ابحث برقم الفاتورة أو العميل أو التاريخ"><div class="invoice-list" id="sales-invoice-list"></div></section><section class="card pos-panel" id="invoice-detail"><div class="subtle">اختر فاتورة لعرض تفاصيلها.</div></section></div>`;
   try {
     const ids = shops.map(shop => shop.id);
-    const [invoices, payments, customers, staff, returns, collectable, returnable, approvable, discountable, deposits] = ids.length ? await Promise.all([
+    const [invoices, payments, customers, staff, returns, collectable, returnable, discountable, deposits] = ids.length ? await Promise.all([
       fetchAllRows(() => db.from('invoices').select('id,shop_id,kind,invoice_number,customer_id,created_by,sale_date,created_at,subtotal_lyd,discount_lyd,total_lyd,returned_lyd,refunded_lyd').in('shop_id', ids).eq('state', 'posted').order('created_at', { ascending: false }).order('id')),
       fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,received_by,received_at,created_at,amount_lyd,method,discount_lyd').in('shop_id', ids).order('created_at').order('id')),
       fetchAllRows(() => db.from('customers').select('id,name').in('shop_id', ids).order('id')),
       loadStaff(),
       fetchAllRows(() => db.from('return_requests').select('id,invoice_id,requested_by,approved_by,reason,state,refund_method,value_lyd,refund_lyd,decision_note,created_at,approved_at').in('shop_id', ids).order('created_at').order('id')),
-      ...['invoice.collect', 'return.request', 'return.approve', 'sale.discount'].map(code => shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: code })),
+      ...['invoice.collect', 'return.request', 'sale.discount'].map(code => shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: code })),
       loadDeposits(ids)
-    ]) : [[], [], [], new Map(), [], new Set(), new Set(), new Set(), new Set(), new Map()];
+    ]) : [[], [], [], new Map(), [], new Set(), new Set(), new Set(), new Map()];
     if (request !== salesRequest || !document.getElementById('sales-invoice-list')) return;
     const names = new Map(customers.map(row => [row.id, row.name]));
     const paidRows = new Map();
     for (const payment of payments) paidRows.set(payment.invoice_id, [...(paidRows.get(payment.invoice_id) || []), payment]);
-    invoiceState = { ...invoiceState, staff, collectable, returnable, approvable, discountable, deposits, rows: invoices.map(invoice => {
+    invoiceState = { ...invoiceState, staff, collectable, returnable, discountable, deposits, rows: invoices.map(invoice => {
       const rows = paidRows.get(invoice.id) || [];
       const total = toCents(invoice.total_lyd);
       const returned = toCents(invoice.returned_lyd);
@@ -561,7 +561,9 @@ function drawInvoiceList() {
   const shown = rows.slice(0, 100);
   document.querySelectorAll('[data-filter]').forEach(button => button.classList.toggle('active', button.dataset.filter === invoiceState.filter));
   const waiting = invoiceState.rows.filter(row => row.pendingReturn).length;
-  document.getElementById('invoice-filter-returns').textContent = `مرتجعات تنتظر (${waiting})`;
+  document.getElementById('invoice-filter-returns').textContent = `مرتجعات لم تكتمل (${waiting})`;
+  // Returns are done at once; only requests from before can still wait.
+  document.getElementById('invoice-filter-returns').hidden = !waiting && invoiceState.filter !== 'returns';
   document.getElementById('invoice-count').textContent = `العدد: ${rows.length} · المتبقي ${moneyText(rows.reduce((sum, row) => sum + row.due, 0))}${shown.length < rows.length ? ` · تظهر أحدث ${shown.length}` : ''}`;
   const list = document.getElementById('sales-invoice-list');
   list.innerHTML = shown.map(row => `<button class="invoice-row ${row.id === invoiceState.selectedId ? 'selected' : ''}" data-invoice="${row.id}"><span><b>${escapeLiveText(invoiceName(row))}</b><small>${row.sale_date}</small></span><span><b>${escapeLiveText(row.customer)}</b><small>${escapeLiveText(row.shop?.name)}</small></span><span><small>الإجمالي</small><b>${formatCents(row.total)}</b></span><span><small>المتبقي</small><b class="due-value">${formatCents(row.due)}</b></span><span class="status ${row.due > 0 ? 'due' : ''}">${invoiceStatus(row)}</span></button>`).join('') || `<div class="empty-cart">${invoiceState.rows.length ? 'لا توجد نتائج.' : 'لا توجد فواتير بعد.'}</div>`;
@@ -644,9 +646,9 @@ const refundOptions = (invoice, selected) => `${paymentOptions(selected)}${invoi
 const returnedTenths = (invoice, returnLines, lineId) => returnLines.filter(row => row.invoice_line_id === lineId && invoice.returns.find(request => request.id === row.return_id)?.state === 'completed').reduce((sum, row) => sum + toTenths(row.quantity), 0);
 const lineLabel = line => `${escapeLiveText(line.product_code_snapshot)} - ${escapeLiveText(line.product_name_snapshot)} · ${escapeLiveText(line.color_code_snapshot)} ${escapeLiveText(line.color_name_snapshot)}`;
 const refundFor = (invoice, value) => Math.max(0, value - invoice.due);
-const splitText = (invoice, value) => {
+const splitText = (invoice, value, toBalance) => {
   const refund = refundFor(invoice, value);
-  return [value - refund ? `يُخصم ${moneyText(value - refund)} من المتبقي على العميل` : '', refund ? `يُرد للزبون ${moneyText(refund)}` : 'لا يُرد مال للزبون'].filter(Boolean).join('، و');
+  return [value - refund ? `يُخصم ${moneyText(value - refund)} من المتبقي على العميل` : '', refund ? `${toBalance ? 'يُضاف إلى رصيد العميل' : 'يُرد للزبون'} ${moneyText(refund)}` : 'لا يُرد مال للزبون'].filter(Boolean).join('، و');
 };
 // Same steps as request_return in the database, which has the final word.
 function returnValue(invoice, lines, returnLines, extra) {
@@ -664,14 +666,16 @@ function returnSection(invoice, lines, returnLines) {
   if (pending) {
     const value = toCents(pending.value_lyd);
     const refund = refundFor(invoice, value);
-    action = `<div class="return-box" data-form><h3>طلب مرتجع بانتظار الموافقة</h3><div class="subtle">طلبه ${escapeLiveText(staffName(invoiceState.staff, pending.requested_by))} · ${timeText(pending.created_at)}</div>${linesOf(pending)}<div class="subtle">السبب: ${escapeLiveText(pending.reason)}</div><div class="hint">قيمة المرتجع ${moneyText(value)}: ${splitText(invoice, value)}.</div>${invoiceState.approvable.has(invoice.shop_id) ? `${refund ? `<div class="field"><label for="return-method">طريقة رد المال</label><select id="return-method">${refundOptions(invoice, pending.refund_method)}</select></div>` : ''}<div class="field"><label for="return-note">ملاحظة (اختياري)</label><input id="return-note" maxlength="500"></div><div class="return-actions"><button class="primary-btn" id="return-approve">موافقة وإرجاع الكمية</button><button class="secondary-btn" id="return-reject">رفض</button></div>` : '<div class="subtle">يوافق عليه مدير المحل أو مساعده أو الإدارة.</div>'}</div>`;
+    action = `<div class="return-box" data-form><h3>طلب مرتجع لم يكتمل</h3><div class="subtle">طلبه ${escapeLiveText(staffName(invoiceState.staff, pending.requested_by))} · ${timeText(pending.created_at)}</div>${linesOf(pending)}<div class="subtle">السبب: ${escapeLiveText(pending.reason)}</div><div class="hint">قيمة المرتجع ${moneyText(value)}: ${splitText(invoice, value)}.</div>${invoiceState.returnable.has(invoice.shop_id) ? `${refund ? `<div class="field"><label for="return-method">طريقة رد المال</label><select id="return-method">${refundOptions(invoice, pending.refund_method)}</select></div>` : ''}<div class="field"><label for="return-note">ملاحظة (اختياري)</label><input id="return-note" maxlength="500"></div><div class="return-actions"><button class="primary-btn" id="return-approve">إتمام المرتجع</button><button class="secondary-btn" id="return-reject">رفض</button></div>` : ''}</div>`;
   } else if (invoiceState.returnable.has(invoice.shop_id) && lines.some(line => returnedTenths(invoice, returnLines, line.id) < toTenths(line.quantity))) {
-    action = '<button class="secondary-btn" id="return-start">طلب مرتجع</button><div id="return-form"></div>';
+    action = '<button class="secondary-btn" id="return-start">إرجاع بضاعة</button><div id="return-form"></div>';
   }
   const decided = invoice.returns.filter(row => row.state !== 'pending');
-  const log = decided.length ? `<div class="collection-log"><h3>المرتجعات</h3>${decided.map(row => `<div class="collection-item"><span>${row.state === 'completed' ? 'مرتجع' : 'طلب مرفوض'} · ${escapeLiveText(row.reason)}<small>${timeText(row.approved_at)} · طلبه ${escapeLiveText(staffName(invoiceState.staff, row.requested_by))} · ${row.state === 'completed' ? 'وافق عليه' : 'رفضه'} ${escapeLiveText(staffName(invoiceState.staff, row.approved_by))}${toCents(row.refund_lyd) ? ` · ${row.refund_method === 'deposit' ? `بقي ${moneyText(toCents(row.refund_lyd))} رصيدًا للعميل` : `رُد ${moneyText(toCents(row.refund_lyd))} ${PAYMENT_LABELS[row.refund_method]}`}` : ''}${row.decision_note ? ` · ${escapeLiveText(row.decision_note)}` : ''}</small></span><b>${moneyText(toCents(row.value_lyd))}</b></div>`).join('')}</div>` : '';
+  const log = decided.length ? `<div class="collection-log"><h3>المرتجعات</h3>${decided.map(row => `<div class="collection-item"><span>${row.state === 'completed' ? 'مرتجع' : 'طلب مرفوض'} · ${escapeLiveText(row.reason)}<small>${timeText(row.approved_at)} · ${row.state !== 'completed' ? 'رفضه' : row.requested_by === row.approved_by ? 'سجّله' : `طلبه ${escapeLiveText(staffName(invoiceState.staff, row.requested_by))} · أتمّه`} ${escapeLiveText(staffName(invoiceState.staff, row.approved_by))}${toCents(row.refund_lyd) ? ` · ${row.refund_method === 'deposit' ? `بقي ${moneyText(toCents(row.refund_lyd))} رصيدًا للعميل` : `رُد ${moneyText(toCents(row.refund_lyd))} ${PAYMENT_LABELS[row.refund_method]}`}` : ''}${row.decision_note ? ` · ${escapeLiveText(row.decision_note)}` : ''}</small></span><b>${moneyText(toCents(row.value_lyd))}</b></div>`).join('')}</div>` : '';
   return action + log;
 }
+
+const returnDone = (result, toBalance) => `تم المرتجع وعادت الكمية إلى المخزن.${result.refund > 0 ? toBalance ? ` أُضيف ${moneyText(toCents(result.refund))} إلى رصيد العميل.` : ` سلّم الزبون ${moneyText(toCents(result.refund))}.` : ''}`;
 
 function bindReturns(invoice, lines, returnLines) {
   const reload = () => window.renderLiveInvoices();
@@ -682,7 +686,7 @@ function bindReturns(invoice, lines, returnLines) {
     const kept = () => document.getElementById('return-method')?.value === 'deposit';
     let toBalance = false;
     button.onclick = () => { toBalance = kept(); sendSalesForm(button, 'decide_return', { p_return_id: pending.id, p_approve: approve, p_refund_method: document.getElementById('return-method')?.value || null, p_expected_refund: refund / 100, p_note: document.getElementById('return-note').value.trim() },
-      reload, result => approve ? `تم المرتجع وعادت الكمية إلى المخزن.${result.refund > 0 ? toBalance ? ` أُضيف ${moneyText(toCents(result.refund))} إلى رصيد العميل.` : ` سلّم الزبون ${moneyText(toCents(result.refund))}.` : ''}` : 'رُفض طلب المرتجع. لم يتغير المخزون ولا الصندوق.'); };
+      reload, result => approve ? returnDone(result, toBalance) : 'رُفض طلب المرتجع. لم يتغير المخزون ولا الصندوق.'); };
   };
   decide(document.getElementById('return-approve'), true);
   decide(document.getElementById('return-reject'), false);
@@ -695,7 +699,7 @@ function showReturnForm(invoice, lines, returnLines, reload) {
   const open = lines.map(line => ({ line, left: toTenths(line.quantity) - returnedTenths(invoice, returnLines, line.id) })).filter(row => row.left > 0);
   const box = document.getElementById('return-form');
   box.className = 'return-box';
-  box.innerHTML = `<div data-form><h3>طلب مرتجع</h3>${open.map(({ line, left }) => `<div class="cart-item"><div class="cart-item-info"><b>${lineLabel(line)}</b><small>يمكن إرجاع ${formatQuantity(left, line.unit)} ${INVENTORY_UNITS[line.unit]}</small></div><div class="qty"><input data-return-line="${line.id}" inputmode="decimal" dir="ltr" placeholder="0" aria-label="كمية المرتجع من ${lineLabel(line)}"></div></div>`).join('')}<button class="secondary-btn" id="return-all">كل الكميات</button><div class="field"><label for="return-reason">السبب</label><input id="return-reason" maxlength="500" placeholder="مثال: عيب في القماش"></div><div class="field"><label for="return-request-method">طريقة رد المال إن وُجد</label><select id="return-request-method">${refundOptions(invoice, invoice.payments[0]?.method)}</select></div><div class="hint" id="return-summary" role="status"></div><button class="primary-btn" id="return-save" disabled>إرسال الطلب للموافقة</button></div>`;
+  box.innerHTML = `<div data-form><h3>إرجاع بضاعة</h3>${open.map(({ line, left }) => `<div class="cart-item"><div class="cart-item-info"><b>${lineLabel(line)}</b><small>يمكن إرجاع ${formatQuantity(left, line.unit)} ${INVENTORY_UNITS[line.unit]}</small></div><div class="qty"><input data-return-line="${line.id}" inputmode="decimal" dir="ltr" placeholder="0" aria-label="كمية المرتجع من ${lineLabel(line)}"></div></div>`).join('')}<button class="secondary-btn" id="return-all">كل الكميات</button><div class="field"><label for="return-reason">السبب</label><input id="return-reason" maxlength="500" placeholder="مثال: عيب في القماش"></div><div class="field" id="return-refund" hidden><label for="return-request-method">طريقة رد المال</label><select id="return-request-method">${refundOptions(invoice, invoice.payments[0]?.method)}</select></div><div class="hint" id="return-summary" role="status"></div><button class="primary-btn" id="return-save" disabled>إتمام المرتجع</button></div>`;
   const inputs = [...box.querySelectorAll('[data-return-line]')];
   const read = () => {
     const items = new Map();
@@ -709,13 +713,19 @@ function showReturnForm(invoice, lines, returnLines, reload) {
     return items.size ? { items } : { problem: 'اكتب الكمية المرتجعة.' };
   };
   const save = document.getElementById('return-save');
+  const method = document.getElementById('return-request-method');
+  let confirmed = false;
   const update = () => {
     const { items, problem } = read();
+    confirmed = false;
+    save.textContent = 'إتمام المرتجع';
     const value = items ? returnValue(invoice, lines, returnLines, items) : 0;
-    document.getElementById('return-summary').textContent = problem || `قيمة المرتجع ${moneyText(value)}: ${splitText(invoice, value)}. لا يتغير شيء قبل الموافقة.`;
+    document.getElementById('return-summary').textContent = problem || `قيمة المرتجع ${moneyText(value)}: ${splitText(invoice, value, method.value === 'deposit')}.`;
+    document.getElementById('return-refund').hidden = !refundFor(invoice, value);
     save.disabled = Boolean(problem);
   };
   inputs.forEach(input => { input.oninput = update; });
+  method.onchange = update;
   document.getElementById('return-all').onclick = () => {
     inputs.forEach(input => { const { line, left } = open.find(row => row.line.id === input.dataset.returnLine); input.value = formatQuantity(left, line.unit); });
     update();
@@ -724,8 +734,12 @@ function showReturnForm(invoice, lines, returnLines, reload) {
     const { items } = read();
     const reason = document.getElementById('return-reason').value.trim();
     if (!reason) { document.getElementById('return-reason').focus(); return showSalesMessage(SALES_ERRORS['return reason required']); }
-    sendSalesForm(save, 'request_return', { p_invoice_id: invoice.id, p_items: [...items].map(([line_id, tenths]) => ({ line_id, quantity: tenths / 10 })), p_reason: reason, p_refund_method: document.getElementById('return-request-method').value, p_request_id: crypto.randomUUID() },
-      reload, () => 'أُرسل طلب المرتجع، وهو بانتظار الموافقة.');
+    // It is final, so it takes a second press.
+    if (!confirmed) { confirmed = true; save.textContent = 'تأكيد المرتجع'; return; }
+    const refund = refundFor(invoice, returnValue(invoice, lines, returnLines, items));
+    const toBalance = method.value === 'deposit';
+    sendSalesForm(save, 'record_return', { p_invoice_id: invoice.id, p_items: [...items].map(([line_id, tenths]) => ({ line_id, quantity: tenths / 10 })), p_reason: reason, p_refund_method: method.value, p_expected_refund: refund / 100, p_request_id: crypto.randomUUID() },
+      reload, result => returnDone(result, toBalance));
   };
   update();
   if (inputs[0]) inputs[0].focus();
@@ -871,7 +885,7 @@ Promise.all([['state', 'pending'], ['completed_on', today]].map(([column, value]
   const most = Math.max(1, ...byShop.map(row => row.cents));
   const nameOf = id => receiptShopName(window.AlnoorDemo.shops.find(shop => shop.id === id)?.name) || 'محل آخر';
   const waiting = [];
-  if (menuCan('return.approve')) for (const row of returns.filter(item => item.state === 'pending')) waiting.push(['مرتجع ينتظر الموافقة', `${nameOf(row.shop_id)} · ${moneyText(toCents(row.value_lyd))} · ${timeText(row.created_at)}`, 'مراجعة', () => { invoiceState.filter = 'returns'; invoiceState.selectedId = row.invoice_id; openNavPage('الفواتير'); showDetail(true); }]);
+  if (menuCan('return.request')) for (const row of returns.filter(item => item.state === 'pending')) waiting.push(['طلب مرتجع لم يكتمل', `${nameOf(row.shop_id)} · ${moneyText(toCents(row.value_lyd))} · ${timeText(row.created_at)}`, 'مراجعة', () => { invoiceState.filter = 'returns'; invoiceState.selectedId = row.invoice_id; openNavPage('الفواتير'); showDetail(true); }]);
   for (const row of transfers.filter(item => ids.includes(item.source_shop_id) || ids.includes(item.destination_shop_id))) waiting.push([ids.includes(row.destination_shop_id) ? 'تحويل ينتظر الاستلام' : 'تحويل لم يُستلم بعد', `رقم ${row.number} · من ${nameOf(row.source_shop_id)} إلى ${nameOf(row.destination_shop_id)} · ${timeText(row.sent_at)}`, 'متابعة', () => openNavPage('التحويلات')]);
   if (sessions) for (const shop of shops.filter(row => !sessions.some(session => session.shop_id === row.id))) waiting.push(['الصندوق لم يُفتح', receiptShopName(shop.name), 'فتح', () => { document.getElementById('branch').value = shop.id; openNavPage('الصندوق والمصاريف'); }]);
   if (copied === null || Date.now() - new Date(copied) >= BACKUP_DAYS * 864e5) waiting.push(['نزّل نسخة من البيانات', copied ? `آخر نسخة: ${dateTimeText(copied)}` : 'لم تُنزّل أي نسخة بعد', 'فتح', () => openNavPage('نسخة من البيانات')]);
