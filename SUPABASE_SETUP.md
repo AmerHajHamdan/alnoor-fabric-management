@@ -111,6 +111,10 @@ Run `supabase-019-customer-at-sale.sql` in the SQL Editor after `supabase-018-op
 
 Run `supabase-020-return-at-once.sql` in the SQL Editor after `supabase-019-customer-at-sale.sql`, before publishing the scripts. Whoever has `return.request` completes a return in one step through `record_return`. `return.approve` now only decides who may hand a customer's deposit back.
 
+### Another price for one sale (once per project)
+
+Run `supabase-021-price-for-one-sale.sql` in the SQL Editor after `supabase-020-return-at-once.sql`, before publishing the scripts. A line sent to `record_sale` may carry its own `unit_price` (needs `sale.discount`); the invoice line keeps the item's own price in `list_price_lyd`.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
