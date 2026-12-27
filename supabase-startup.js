@@ -1,7 +1,7 @@
 // The test copy has its own project and made-up data. Every other address uses the real one.
 const TEST_COPY = window.location.hostname === 'test.nourtextiles.com';
 const [SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY] = TEST_COPY
-  ? ['https://TEST_REF.supabase.co', 'TEST_KEY']
+  ? ['https://lpjlhmwrlnnazbzbejgy.supabase.co', 'sb_publishable_wv4Ic9jKVS1DB9KJTFwHCw_zq-5S_hz']
   : ['https://pbnyiljmscsjlbalgtte.supabase.co', 'sb_publishable_Kv63OlTBnH7XLxM_TboLsw_fmlSgHKz'];
 if (TEST_COPY) {
   document.title = 'نسخة تجريبية';
