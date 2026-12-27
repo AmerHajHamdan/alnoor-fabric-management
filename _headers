@@ -3,3 +3,9 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   X-Robots-Tag: noindex
+
+# A known script or style opens at once and is checked in the background. A publish raises ?v=, so it is always fetched new.
+/*.js
+  Cache-Control: public, max-age=0, stale-while-revalidate=2592000
+/*.css
+  Cache-Control: public, max-age=0, stale-while-revalidate=2592000

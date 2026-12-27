@@ -777,7 +777,7 @@ window.renderConnectedHome = async function () {
   if (!ids.length) return;
   let today, invoices, payments, deposits, returns, transfers, sessions, copied;
   try {
-    today = await callSales('business_today', {});
+    today = await businessToday();
     [invoices, payments, deposits, returns, transfers, sessions, copied] = await Promise.all([
       fetchAllRows(() => db.from('invoices').select('id,shop_id,total_lyd,returned_lyd,refunded_lyd').in('shop_id', ids).eq('state', 'posted').eq('kind', 'sale').eq('sale_date', today).order('id')),
       fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd,method').in('shop_id', ids).eq('received_at', today).order('id')),

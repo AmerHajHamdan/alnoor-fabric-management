@@ -29,10 +29,9 @@ const MENU_MORE = 'M4 6h16M4 12h16M4 18h16';
 let menuCan = () => true;
 let menuPages = [];
 
-async function loadMenuPermissions() {
-  const { role, userId } = window.AlnoorLiveContext;
+function loadMenuPermissions({ data, error }) {
+  const { role } = window.AlnoorLiveContext;
   if (role === 'executive') { menuCan = () => true; return; }
-  const { data, error } = await db.from('shop_memberships').select('role,permission_overrides').eq('user_id', userId).eq('active', true);
   // Without an answer show everything: a screen that is not allowed says so itself.
   if (error) { menuCan = () => true; return; }
   const rows = role === 'accountant' ? [...data, { role: 'accountant' }] : data;

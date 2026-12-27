@@ -15,6 +15,20 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, 
 
 window.AlnoorSupabase = db;
 let appStarted = false;
+// The first requests leave before the later scripts have run; their answers wait for them.
+const scriptsReady = new Promise(resolve => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', resolve, { once: true }) : resolve());
+
+// The shops' date comes from the database, and is asked for again when the day changes.
+let todayAnswer = {};
+function businessToday() {
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Tripoli' });
+  if (todayAnswer.day !== day) {
+    const answer = { day, date: db.rpc('business_today', {}).then(({ data, error }) => { if (error) throw error; return data; }) };
+    answer.date.catch(() => { if (todayAnswer === answer) todayAnswer = {}; });
+    todayAnswer = answer;
+  }
+  return todayAnswer.date;
+}
 
 // Employee numbers sign in through an internal address that never receives mail.
 const signInEmail = login => /^[0-9]{2,8}$/.test(login) ? `emp-${login}@staff.alnoor.invalid` : login;
@@ -28,16 +42,16 @@ function showAuthMessage(message, isError = true) {
 // The server answered and this account may not enter. Any other failure keeps the session.
 class AccountRefused extends Error {}
 
+// Everything the first screen needs is asked for at once: each wait is a trip to the server and back.
 async function loadCompanyData(user) {
-  const membershipResult = await db
-    .from('company_memberships')
-    .select('company_id, role')
-    .eq('user_id', user.id)
-    .eq('active', true)
-    .limit(1)
-    .maybeSingle();
+  const [membershipResult, profileResult, shopsResult, warehousesResult, shopRolesResult] = await Promise.all([
+    db.from('company_memberships').select('company_id, role').eq('user_id', user.id).eq('active', true).limit(1).maybeSingle(),
+    db.from('employee_profiles').select('company_id,full_name,active').eq('user_id', user.id).maybeSingle(),
+    db.from('shops').select('id,name,city,warehouse_id,active,company_id').order('name'),
+    db.from('warehouses').select('id,name,city,active,company_id').order('name'),
+    db.from('shop_memberships').select('role,permission_overrides').eq('user_id', user.id).eq('active', true)
+  ]);
   if (membershipResult.error) throw membershipResult.error;
-  const profileResult = await db.from('employee_profiles').select('company_id,full_name,active').eq('user_id', user.id).maybeSingle();
   if (profileResult.error) throw profileResult.error;
   const membership = membershipResult.data;
   const profile = profileResult.data;
@@ -45,16 +59,14 @@ async function loadCompanyData(user) {
   if (!membership && !profile.active) throw new AccountRefused('هذا الحساب موقوف. راجع الإدارة.');
 
   const companyId = membership?.company_id || profile.company_id;
-  const [shopsResult, warehousesResult] = await Promise.all([
-    db.from('shops').select('id,name,city,warehouse_id,active').eq('company_id', companyId).order('name'),
-    db.from('warehouses').select('id,name,city,active').eq('company_id', companyId).order('name')
-  ]);
   if (shopsResult.error) throw shopsResult.error;
   if (warehousesResult.error) throw warehousesResult.error;
-  if (!membership && !shopsResult.data.length) throw new AccountRefused('حسابك غير مرتبط بأي محل. راجع الإدارة.');
+  const [shops, warehouses] = [shopsResult, warehousesResult].map(result => result.data.filter(row => row.company_id === companyId));
+  if (!membership && !shops.length) throw new AccountRefused('حسابك غير مرتبط بأي محل. راجع الإدارة.');
 
+  await scriptsReady;
   const demo = window.AlnoorDemo;
-  demo.shops.splice(0, demo.shops.length, ...shopsResult.data.map(shop => ({
+  demo.shops.splice(0, demo.shops.length, ...shops.map(shop => ({
     id: shop.id,
     name: shop.name,
     label: receiptShopName(shop.name),
@@ -62,7 +74,7 @@ async function loadCompanyData(user) {
     warehouseId: shop.warehouse_id,
     active: shop.active
   })));
-  demo.warehouses.splice(0, demo.warehouses.length, ...warehousesResult.data.map(warehouse => ({
+  demo.warehouses.splice(0, demo.warehouses.length, ...warehouses.map(warehouse => ({
     id: warehouse.id,
     name: warehouse.name,
     city: warehouse.city || '',
@@ -72,6 +84,7 @@ async function loadCompanyData(user) {
   demo.dashboard.all = ['بيانات فروع النور من Supabase', '0', '0', '0'];
   for (const shop of demo.shops) demo.dashboard[shop.id] = [`${shop.name} — بيانات الفروع متصلة`, '0', '0', '0'];
   window.AlnoorLiveContext = { userId: user.id, companyId, role: membership?.role || 'employee', name: profile?.full_name || user.email, label: profile?.full_name || 'الإدارة' };
+  loadMenuPermissions(shopRolesResult);
 }
 
 const isWeakPin = pin => !/^[0-9]{6,12}$/.test(pin) || /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
@@ -129,15 +142,15 @@ async function showLoadFailure(error) {
 
 async function startApp(user) {
   if (user.user_metadata?.must_change_pin) return showPinChange();
+  businessToday().catch(() => {}); // Asked for early; the first screen reports a failure.
   await loadCompanyData(user);
-  await loadMenuPermissions();
   drawAccount();
   document.body.classList.remove('auth-required');
   document.getElementById('auth-gate').hidden = true;
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=20'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=21'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
