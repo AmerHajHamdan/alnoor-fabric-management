@@ -104,7 +104,7 @@ const dateTimeText = value => new Date(value).toLocaleString('en-GB', { timeZone
 // Every table with its key, so nothing is skipped between pages. Passwords and pictures are not in tables and are not here.
 const BACKUP_TABLES = {
   companies: 'id', shops: 'id', warehouses: 'id', shop_receipts: 'shop_id', company_memberships: 'user_id', employee_profiles: 'user_id', shop_memberships: 'shop_id,user_id', employee_salaries: 'id', payroll_entries: 'id',
-  products: 'id', product_variants: 'id', product_costs: 'product_id', stock_levels: 'warehouse_id,variant_id', stock_movements: 'id', marketers: 'id', customers: 'id', invoices: 'id', invoice_lines: 'id', invoice_line_costs: 'invoice_line_id', customer_payments: 'id',
+  products: 'id', product_variants: 'id', product_costs: 'product_id', stock_levels: 'warehouse_id,variant_id', stock_movements: 'id', marketers: 'id', customers: 'id', invoices: 'id', invoice_lines: 'id', invoice_line_costs: 'invoice_line_id', customer_payments: 'id', customer_deposits: 'id',
   return_requests: 'id', return_lines: 'id', cash_sessions: 'id', cash_session_members: 'session_id,user_id', expense_categories: 'id', expenses: 'id', stock_transfers: 'id', stock_transfer_lines: 'id', intershop_cash_settlements: 'id',
   suppliers: 'id', supplier_bills: 'id', supplier_bill_payments: 'id', treasury_entries: 'id', audit_events: 'id'
 };
@@ -119,13 +119,17 @@ function backupSheets(data, when) {
     const received = (paid.get(row.id) || 0) - toCents(row.refunded_lyd);
     return { ...row, received, due: toCents(row.total_lyd) - toCents(row.returned_lyd) - received };
   });
-  const customers = new Map(data.customers.map(row => [row.id, { ...row, total: 0, due: 0 }]));
+  const customers = new Map(data.customers.map(row => [row.id, { ...row, total: 0, due: 0, balance: 0 }]));
   for (const row of invoices) { const customer = customers.get(row.customer_id); if (customer) { customer.total += toCents(row.total_lyd) - toCents(row.returned_lyd); customer.due += row.due; } }
+  for (const row of data.customer_deposits) customers.get(row.customer_id).balance += (row.kind === 'deposit' ? 1 : -1) * toCents(row.amount_lyd);
+  const buyer = new Map(data.invoices.map(row => [row.id, customers.get(row.customer_id)]));
+  for (const row of data.customer_payments) if (row.method === 'deposit') buyer.get(row.invoice_id).balance -= toCents(row.amount_lyd);
+  for (const row of data.return_requests) if (row.refund_method === 'deposit' && row.state === 'completed') buyer.get(row.invoice_id).balance += toCents(row.refund_lyd);
   const costs = new Map(data.product_costs.map(row => [row.product_id, Number(row.cost_lyd)]));
   const stock = new Map(data.stock_levels.map(row => [`${row.warehouse_id}:${row.variant_id}`, Number(row.quantity)]));
   const colors = [...data.product_variants].sort((a, b) => product.get(a.product_id).code.localeCompare(product.get(b.product_id).code, 'en', { numeric: true }) || a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
   const readable = [
-    ['العملاء والديون', ['الاسم', 'المحل', 'الهاتف', 'المنطقة', 'المسوق', 'التاغ', 'صافي الفواتير', 'الدين', 'الحالة'], [...customers.values()].map(row => [row.name, shop(row.shop_id), row.phone, row.area, marketer(row.marketer_id), row.tags, row.total / 100, row.due / 100, row.archived_at ? 'مؤرشف' : 'نشط'])],
+    ['العملاء والديون', ['الاسم', 'المحل', 'الهاتف', 'المنطقة', 'المسوق', 'التاغ', 'صافي الفواتير', 'الدين', 'رصيده عندنا', 'الحالة'], [...customers.values()].map(row => [row.name, shop(row.shop_id), row.phone, row.area, marketer(row.marketer_id), row.tags, row.total / 100, row.due / 100, row.balance / 100, row.archived_at ? 'مؤرشف' : 'نشط'])],
     ['الأصناف والكميات', ['كود الصنف', 'اسم الصنف', 'رقم اللون', 'اسم اللون', 'الوحدة', 'سعر البيع', 'سعر الشراء', ...data.warehouses.map(row => row.name)], colors.map(row => [product.get(row.product_id).code, product.get(row.product_id).name, row.color_code, row.color_name, INVENTORY_UNITS[row.unit], Number(row.price_lyd), costs.get(row.product_id) ?? '', ...data.warehouses.map(store => stock.get(`${store.id}:${row.id}`) || 0)])],
     ['الفواتير', ['الرقم', 'التاريخ', 'المحل', 'العميل', 'الإجمالي', 'المرتجع', 'المقبوض', 'المتبقي'], [...invoices].sort((a, b) => a.created_at < b.created_at ? 1 : -1).map(row => [invoiceName(row), row.sale_date, shop(row.shop_id), customers.get(row.customer_id)?.name || 'بيع مباشر', Number(row.total_lyd), Number(row.returned_lyd), row.received / 100, row.due / 100])]
   ].map(([name, heads, rows]) => ({ name, rows: [heads, ...rows.map(row => row.map(value => value ?? ''))], widths: heads.map((head, index) => index ? 16 : 28) }));

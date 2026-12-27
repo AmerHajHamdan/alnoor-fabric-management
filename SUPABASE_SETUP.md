@@ -95,6 +95,10 @@ Run `supabase-015-stock-import.sql` in the SQL Editor after `supabase-014-collec
 
 Run `supabase-016-launch.sql` in the SQL Editor after `supabase-015-stock-import.sql`, before publishing the scripts. It closes `create_company`, makes the change log readable by management only and writable by the database only, and lets management download a copy of all tables. Then turn off **Allow new users to sign up** under Authentication; employees are still added from the app. The downloaded copy does not replace project backups.
 
+### Customer deposits (once per project)
+
+Run `supabase-017-customer-deposits.sql` in the SQL Editor after `supabase-016-launch.sql`, before publishing the scripts. It adds money a customer leaves with the shop before buying: the deposit enters the open drawer on that day, and using it later pays an invoice with the method `deposit` without touching a drawer. Whoever may collect payments may take a deposit; handing money back needs the permission to approve returns.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.

@@ -1,5 +1,7 @@
 // ---- Cash sessions, sales, invoices and collections (live) ----
 const PAYMENT_LABELS = { cash: 'نقدًا', card: 'بطاقة', bank_transfer: 'حوالة بنكية' };
+// 'deposit' is money the customer left earlier: it pays, but nothing enters the drawer.
+const METHOD_LABELS = { ...PAYMENT_LABELS, deposit: 'من رصيد العميل' };
 const SALES_ERRORS = {
   'no open session': 'الصندوق مغلق. افتح الصندوق أولًا.',
   'not authorized on session': 'لست مضافًا إلى جلسة الصندوق المفتوحة. اطلب من مدير المحل إضافتك من شاشة الصندوق.',
@@ -17,6 +19,7 @@ const SALES_ERRORS = {
   'customer not in shop': 'العميل غير متاح في هذا المحل.',
   'customer required': 'اختر العميل لتسجيل المتبقي على حسابه.',
   'payment exceeds balance': 'المبلغ أكبر من المتبقي على الفاتورة.',
+  'deposit too low': 'المبلغ أكبر من رصيد العميل الآن. راجع الرصيد ثم حاول مرة أخرى.',
   'expense details required': 'اكتب تفاصيل المصروف.',
   'invalid category': 'هذا التصنيف لم يعد متاحًا.',
   'discount after return': 'على الفاتورة مرتجع، فلا يمكن خصم مبلغ منها عند التحصيل. سجّل الدفعة بلا خصم.',
@@ -65,7 +68,7 @@ function salesErrorText(error) {
 }
 
 function showSalesMessage(text = '') {
-  const message = document.getElementById('sales-message');
+  const message = document.getElementById('sales-message') || document.getElementById('live-customer-message');
   if (!message) return;
   message.textContent = text;
   message.hidden = !text;
@@ -162,20 +165,21 @@ window.renderLivePOS = async function (message = '', done = null) {
   document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><input id="sale-search" aria-label="بحث في الأصناف" placeholder="اكتب رقم الصنف أو اسمه أو اللون"><p class="sale-note" id="sale-count" role="status"></p><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
   showSalesMessage(message);
   try {
-    const [products, variants, stock, customers, session, maySell, mayDiscount] = await Promise.all([
+    const [products, variants, stock, customers, session, maySell, mayDiscount, deposits] = await Promise.all([
       fetchAllRows(() => db.from('products').select('id,code,name,image_path').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
       fetchAllRows(() => db.from('customers').select('id,name,phone,archived_at').eq('shop_id', shop.id).order('name').order('id')),
       loadOpenSession(shop.id),
       mayInShop(shop.id, 'pos.sell'),
-      mayInShop(shop.id, 'sale.discount')
+      mayInShop(shop.id, 'sale.discount'),
+      loadDeposits([shop.id])
     ]);
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     const byProduct = new Map(products.map(product => [product.id, { ...product, colors: [] }]));
     const known = variants.filter(variant => byProduct.has(variant.product_id)).sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
     for (const variant of known) byProduct.get(variant.product_id).colors.push(variant);
-    saleData = { shop, session, maySell, mayDiscount, products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
+    saleData = { shop, session, maySell, mayDiscount, deposits, products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
   } catch (error) {
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     document.getElementById('sale-session').textContent = `تعذر تحميل نقطة البيع. ${salesErrorText(error)}`;
@@ -187,6 +191,7 @@ window.renderLivePOS = async function (message = '', done = null) {
     showSalesMessage('حُذف من الفاتورة صنف أوقفته الإدارة. راجع الإجمالي.');
   }
   if (!saleData.customers.some(customer => customer.id === saleCart.customerId) && !saleCart.pending) saleCart.customerId = '';
+  if (!saleCart.pending) dropUnusableDeposit();
   const block = document.getElementById('sale-session');
   block.hidden = !saleBlockReason();
   block.textContent = saleBlockReason();
@@ -276,7 +281,15 @@ function addSaleItem(variant) {
   drawSaleCart();
 }
 
-const SALE_METHODS = { cash: 'نقدًا', card: 'بطاقة', bank_transfer: 'حوالة', credit: 'على الحساب' };
+const SALE_METHODS = { deposit: 'من رصيده', cash: 'نقدًا', card: 'بطاقة', bank_transfer: 'حوالة', credit: 'على الحساب' };
+// What each customer has left with the shop, in hundredths; customers without a balance are not listed.
+const loadDeposits = async shopIds => new Map(shopIds.length ? Object.entries(await callSales('customer_deposit_balances', { p_shop_ids: shopIds })).map(([id, amount]) => [id, toCents(amount)]) : []);
+const saleDeposit = () => saleData.deposits.get(saleCart.customerId) || 0;
+function dropUnusableDeposit() {
+  if (saleDeposit()) return;
+  if (saleCart.method === 'deposit') saleCart.method = '';
+  delete saleCart.amounts.deposit;
+}
 const saleCountText = count => count === 1 ? 'صنف واحد' : count === 2 ? 'صنفان' : `${count} ${count > 10 ? 'صنفًا' : 'أصناف'}`;
 
 function drawSaleCart() {
@@ -297,11 +310,14 @@ function drawSaleCart() {
   }).join('');
   const total = '<div class="sale-sum"><span>المطلوب</span><strong><span class="sale-total"></span> <small>د.ل</small></strong></div>';
   const discountOpen = saleData.mayDiscount && (saleCart.amounts.discount || saleCart.showDiscount);
-  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div>${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<button class="sale-main" id="sale-go">الدفع</button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-field"><label for="sale-customer">العميل</label><select id="sale-customer"><option value="">بيع مباشر، بلا اسم</option>${saleData.customers.map(customer => `<option value="${customer.id}" ${customer.id === saleCart.customerId ? 'selected' : ''}>${escapeLiveText(customer.name)}${customer.phone ? ` · ${escapeLiveText(customer.phone)}` : ''}</option>`).join('')}</select></div><div class="sale-methods">${Object.entries(SALE_METHODS).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}<div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
+  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div>${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<button class="sale-main" id="sale-go">الدفع</button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-field"><label for="sale-customer">العميل</label><select id="sale-customer"><option value="">بيع مباشر، بلا اسم</option>${saleData.customers.map(customer => `<option value="${customer.id}" ${customer.id === saleCart.customerId ? 'selected' : ''}>${escapeLiveText(customer.name)}${customer.phone ? ` · ${escapeLiveText(customer.phone)}` : ''}</option>`).join('')}</select></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}<div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
   const change = values => { Object.assign(saleCart, values); drawSaleCart(); };
   panel.querySelectorAll('[data-back]').forEach(button => button.onclick = () => setSaleStep('items'));
   panel.querySelectorAll('[data-method]').forEach(button => button.onclick = () => {
     saleCart.method = button.dataset.method;
+    // A balance smaller than the invoice pays its part; the rest is typed beside it.
+    const { net } = saleBalance();
+    if (saleCart.method === 'deposit' && saleDeposit() < net) return change({ split: true, method: '', amounts: { discount: saleCart.amounts.discount, deposit: formatCents(saleDeposit()) } });
     panel.querySelectorAll('[data-method]').forEach(other => other.setAttribute('aria-pressed', other === button));
     updateSaleBalance();
   });
@@ -327,7 +343,7 @@ function drawSaleCart() {
   });
   panel.querySelectorAll('[data-remove]').forEach(button => button.onclick = () => { saleCart.items = saleCart.items.filter(row => row.id !== button.dataset.remove); if (!saleCart.items.length) setSaleStep('items'); drawSaleCart(); });
   document.getElementById('sale-clear')?.addEventListener('click', () => { saleCart = emptySaleCart(saleData.shop.id); showSalesMessage(); setSaleStep('items'); drawSaleCart(); });
-  document.getElementById('sale-customer').onchange = event => { saleCart.customerId = event.target.value; updateSaleBalance(); };
+  document.getElementById('sale-customer').onchange = event => { saleCart.customerId = event.target.value; dropUnusableDeposit(); drawSaleCart(); document.getElementById('sale-customer').focus(); };
   bar.innerHTML = `<span>الفاتورة والدفع${saleCart.items.length ? ` · ${saleCountText(saleCart.items.length)}` : ''}</span><span class="sale-total"></span>`;
   document.getElementById('sale-go').onclick = bar.onclick = () => { setSaleStep('pay'); updateSaleBalance(); };
   document.getElementById('sale-save').onclick = saveSale;
@@ -338,7 +354,7 @@ function saleBalance() {
   const read = key => document.getElementById(`sale-amount-${key}`) ? readCents(`sale-amount-${key}`) : 0;
   const discount = read('discount');
   const net = saleSubtotal() - (discount || 0);
-  const paid = { cash: 0, card: 0, bank_transfer: 0, credit: 0 };
+  const paid = { deposit: 0, cash: 0, card: 0, bank_transfer: 0, credit: 0 };
   // One method takes the whole invoice; otherwise each amount is typed.
   if (saleCart.split) for (const key of Object.keys(paid)) paid[key] = read(key);
   else if (saleCart.method) paid[saleCart.method] = Math.max(0, net);
@@ -367,6 +383,7 @@ function updateSaleBalance() {
     || (over && `كمية اللون ${saleData.variants.get(over.id).color_code} أكبر من المتوفر في مخزن المحل.`)
     || (!valid && SALES_ERRORS['invalid amount'])
     || (net < 0 && SALES_ERRORS['invalid discount'])
+    || (paid.deposit > saleDeposit() && SALES_ERRORS['deposit too low'])
     || (left > 0 && !saleCart.split && 'اختر طريقة الدفع.')
     || (left > 0 && `باقي ${moneyText(left)} غير موزع على وسائل الدفع.`)
     || (left < 0 && `الدفع أكبر من الصافي بمبلغ ${moneyText(-left)}.`)
@@ -388,7 +405,7 @@ async function saveSale() {
       p_shop_id: saleCart.shopId, p_customer_id: saleCart.customerId || null,
       p_items: saleCart.items.map(item => ({ variant_id: item.id, quantity: item.tenths / 10 })),
       p_discount: discount / 100,
-      p_payments: ['cash', 'card', 'bank_transfer'].filter(method => paid[method] > 0).map(method => ({ method, amount: paid[method] / 100 })),
+      p_payments: ['deposit', 'cash', 'card', 'bank_transfer'].filter(method => paid[method] > 0).map(method => ({ method, amount: paid[method] / 100 })),
       p_expected_total: net / 100, p_request_id: crypto.randomUUID()
     };
     updateSaleBalance();
@@ -427,19 +444,20 @@ window.renderLiveInvoices = async function () {
   document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>الفواتير والتحصيل</h1><p>${branch === 'all' ? 'كل المحلات المتاحة لك' : escapeLiveText(shops[0]?.name)}</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="invoice-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>فواتير البيع</h2><span class="subtle" id="invoice-count">جارٍ التحميل…</span></div><div class="customer-filters"><button class="customer-filter" data-filter="unpaid">غير المدفوعة</button><button class="customer-filter" data-filter="all">الكل</button><button class="customer-filter" data-filter="returns" id="invoice-filter-returns">مرتجعات تنتظر</button></div></div><input class="search" id="sales-invoice-search" aria-label="بحث في الفواتير" placeholder="ابحث برقم الفاتورة أو العميل أو التاريخ"><div class="invoice-list" id="sales-invoice-list"></div></section><section class="card pos-panel" id="invoice-detail"><div class="subtle">اختر فاتورة لعرض تفاصيلها.</div></section></div>`;
   try {
     const ids = shops.map(shop => shop.id);
-    const [invoices, payments, customers, staff, returns, collectable, returnable, approvable, discountable] = ids.length ? await Promise.all([
+    const [invoices, payments, customers, staff, returns, collectable, returnable, approvable, discountable, deposits] = ids.length ? await Promise.all([
       fetchAllRows(() => db.from('invoices').select('id,shop_id,kind,invoice_number,customer_id,created_by,sale_date,created_at,subtotal_lyd,discount_lyd,total_lyd,returned_lyd,refunded_lyd').in('shop_id', ids).eq('state', 'posted').order('created_at', { ascending: false }).order('id')),
       fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,received_by,received_at,created_at,amount_lyd,method,discount_lyd').in('shop_id', ids).order('created_at').order('id')),
       fetchAllRows(() => db.from('customers').select('id,name').in('shop_id', ids).order('id')),
       loadStaff(),
       fetchAllRows(() => db.from('return_requests').select('id,invoice_id,requested_by,approved_by,reason,state,refund_method,value_lyd,refund_lyd,decision_note,created_at,approved_at').in('shop_id', ids).order('created_at').order('id')),
-      ...['invoice.collect', 'return.request', 'return.approve', 'sale.discount'].map(code => shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: code }))
-    ]) : [[], [], [], new Map(), [], new Set(), new Set(), new Set(), new Set()];
+      ...['invoice.collect', 'return.request', 'return.approve', 'sale.discount'].map(code => shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: code })),
+      loadDeposits(ids)
+    ]) : [[], [], [], new Map(), [], new Set(), new Set(), new Set(), new Set(), new Map()];
     if (request !== salesRequest || !document.getElementById('sales-invoice-list')) return;
     const names = new Map(customers.map(row => [row.id, row.name]));
     const paidRows = new Map();
     for (const payment of payments) paidRows.set(payment.invoice_id, [...(paidRows.get(payment.invoice_id) || []), payment]);
-    invoiceState = { ...invoiceState, staff, collectable, returnable, approvable, discountable, rows: invoices.map(invoice => {
+    invoiceState = { ...invoiceState, staff, collectable, returnable, approvable, discountable, deposits, rows: invoices.map(invoice => {
       const rows = paidRows.get(invoice.id) || [];
       const total = toCents(invoice.total_lyd);
       const returned = toCents(invoice.returned_lyd);
@@ -502,44 +520,53 @@ async function drawInvoice(invoice) {
   const tile = (label, cents) => `<div><small>${label}</small><b>${moneyText(cents)}</b></div>`;
   const blocked = mayCollect && (!session ? SALES_ERRORS['no open session'] : !session.joined ? SALES_ERRORS['not authorized on session'] : '');
   const mayDiscount = invoiceState.discountable.has(invoice.shop_id) && !invoice.returns.some(row => row.state !== 'rejected');
-  const form = !mayCollect ? '' : blocked ? `<div class="hint">للتحصيل: ${blocked}</div>` : `<div data-form><h3>تحصيل دفعة</h3><div class="field"><label for="collect-amount">المبلغ الذي استلمه المحل (د.ل)</label><input id="collect-amount" inputmode="decimal" dir="ltr" value="${formatCents(invoice.due)}"></div>${mayDiscount ? '<div class="field"><label for="collect-discount">خصم، مثل عمولة المسوق (د.ل، اختياري)</label><input id="collect-discount" inputmode="decimal" dir="ltr" placeholder="0"></div>' : ''}<div class="field"><label for="collect-method">طريقة الدفع</label><select id="collect-method">${paymentOptions()}</select></div><div class="hint" id="collect-summary" role="status"></div><button class="primary-btn" id="collect-save">تسجيل الدفعة بتاريخ اليوم</button></div>`;
-  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'opening' ? 'سجّله' : 'البائع'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : '<button class="secondary-btn" data-print="">طباعة الإيصال</button>'}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${PAYMENT_LABELS[payment.method]}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> <button class="secondary-btn" data-print="${payment.id}">سند قبض</button></span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
+  const deposit = invoiceState.deposits.get(invoice.customer_id) || 0;
+  const form = !mayCollect ? '' : blocked ? `<div class="hint">للتحصيل: ${blocked}</div>` : `<div data-form><h3>تحصيل دفعة</h3><div class="field"><label for="collect-amount">مبلغ الدفعة (د.ل)</label><input id="collect-amount" inputmode="decimal" dir="ltr" value="${formatCents(invoice.due)}"></div>${mayDiscount ? '<div class="field"><label for="collect-discount">خصم، مثل عمولة المسوق (د.ل، اختياري)</label><input id="collect-discount" inputmode="decimal" dir="ltr" placeholder="0"></div>' : ''}<div class="field"><label for="collect-method">طريقة الدفع</label><select id="collect-method">${paymentOptions()}${deposit ? `<option value="deposit">من رصيد العميل (${moneyText(deposit)})</option>` : ''}</select></div><div class="hint" id="collect-summary" role="status"></div><button class="primary-btn" id="collect-save">تسجيل الدفعة بتاريخ اليوم</button></div>`;
+  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'opening' ? 'سجّله' : 'البائع'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : '<button class="secondary-btn" data-print="">طباعة الإيصال</button>'}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${METHOD_LABELS[payment.method]}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> <button class="secondary-btn" data-print="${payment.id}">سند قبض</button></span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
   bindReturns(invoice, lines, returnLines);
   panel.querySelectorAll('[data-print]').forEach(button => button.onclick = () => window.printReceipt(button, invoice.id, button.dataset.print));
   const save = document.getElementById('collect-save');
   if (!save) return;
   const amount = document.getElementById('collect-amount');
   const discount = document.getElementById('collect-discount');
+  const method = document.getElementById('collect-method');
   let typed = false;
   const read = () => {
     const [cents, less] = [readCents('collect-amount'), discount ? readCents('collect-discount') : 0];
     if (cents === null || less === null) return { problem: SALES_ERRORS['invalid amount'] };
     if (!cents) return { problem: SALES_ERRORS['invalid payment'] };
     if (cents + less > invoice.due) return { problem: less ? `المبلغ مع الخصم أكبر من المتبقي (${moneyText(invoice.due)}).` : SALES_ERRORS['payment exceeds balance'] };
+    if (method.value === 'deposit' && cents > deposit) return { problem: `المبلغ أكبر من رصيد العميل (${moneyText(deposit)}).` };
     return { cents, less };
   };
   const update = () => {
     const { problem, cents, less } = read();
     save.disabled = Boolean(problem);
-    document.getElementById('collect-summary').textContent = problem || `${less ? `يستلم المحل ${moneyText(cents)}، ويُخصم ${moneyText(less)}. ينقص الدين ${moneyText(cents + less)}` : `ينقص الدين ${moneyText(cents)}`} ويبقى ${moneyText(invoice.due - cents - less)}.`;
+    document.getElementById('collect-summary').textContent = problem || `${less ? `${method.value === 'deposit' ? 'يؤخذ من رصيد العميل' : 'يستلم المحل'} ${moneyText(cents)}، ويُخصم ${moneyText(less)}. ينقص الدين ${moneyText(cents + less)}` : `ينقص الدين ${moneyText(cents)}`} ويبقى ${moneyText(invoice.due - cents - less)}.`;
   };
   amount.oninput = () => { typed = true; update(); };
-  if (discount) discount.oninput = () => {
-    // Until an amount is typed, it stands for the rest of the debt.
-    const less = readCents('collect-discount');
-    if (!typed && less !== null) amount.value = formatCents(Math.max(0, invoice.due - less));
-    update();
+  // Until an amount is typed, it stands for the rest of the debt, or for as much of it as the balance covers.
+  const suggest = () => {
+    const less = discount ? readCents('collect-discount') : 0;
+    if (typed || less === null) return;
+    const rest = Math.max(0, invoice.due - less);
+    amount.value = formatCents(method.value === 'deposit' ? Math.min(rest, deposit) : rest);
   };
+  method.onchange = () => { suggest(); update(); };
+  if (discount) discount.oninput = () => { suggest(); update(); };
   save.onclick = () => {
     const { problem, cents, less } = read();
     if (problem) return showSalesMessage(problem);
-    sendSalesForm(save, 'record_collection', { p_invoice_id: invoice.id, p_amount: cents / 100, p_method: document.getElementById('collect-method').value, p_request_id: crypto.randomUUID(), p_discount: less / 100 },
+    sendSalesForm(save, 'record_collection', { p_invoice_id: invoice.id, p_amount: cents / 100, p_method: method.value, p_request_id: crypto.randomUUID(), p_discount: less / 100 },
       () => window.renderLiveInvoices(), () => `سُجّلت دفعة ${moneyText(cents)}${less ? ` وخصم ${moneyText(less)}` : ''} على ${invoice.kind === 'opening' ? 'الرصيد السابق' : `الفاتورة ${invoice.invoice_number}`}.`);
   };
   update();
 }
 
 const paymentOptions = selected => Object.entries(PAYMENT_LABELS).map(([value, label]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`).join('');
+
+// Money given back may also stay with the shop as the customer's balance.
+const refundOptions = (invoice, selected) => `${paymentOptions(selected)}${invoice.customer_id ? `<option value="deposit" ${selected === 'deposit' ? 'selected' : ''}>يبقى رصيدًا للعميل</option>` : ''}`;
 
 // ---- Returns: requested on the invoice, completed by one approval ----
 const returnedTenths = (invoice, returnLines, lineId) => returnLines.filter(row => row.invoice_line_id === lineId && invoice.returns.find(request => request.id === row.return_id)?.state === 'completed').reduce((sum, row) => sum + toTenths(row.quantity), 0);
@@ -565,12 +592,12 @@ function returnSection(invoice, lines, returnLines) {
   if (pending) {
     const value = toCents(pending.value_lyd);
     const refund = refundFor(invoice, value);
-    action = `<div class="return-box" data-form><h3>طلب مرتجع بانتظار الموافقة</h3><div class="subtle">طلبه ${escapeLiveText(staffName(invoiceState.staff, pending.requested_by))} · ${timeText(pending.created_at)}</div>${linesOf(pending)}<div class="subtle">السبب: ${escapeLiveText(pending.reason)}</div><div class="hint">قيمة المرتجع ${moneyText(value)}: ${splitText(invoice, value)}.</div>${invoiceState.approvable.has(invoice.shop_id) ? `${refund ? `<div class="field"><label for="return-method">طريقة رد المال</label><select id="return-method">${paymentOptions(pending.refund_method)}</select></div>` : ''}<div class="field"><label for="return-note">ملاحظة (اختياري)</label><input id="return-note" maxlength="500"></div><div class="return-actions"><button class="primary-btn" id="return-approve">موافقة وإرجاع الكمية</button><button class="secondary-btn" id="return-reject">رفض</button></div>` : '<div class="subtle">يوافق عليه مدير المحل أو مساعده أو الإدارة.</div>'}</div>`;
+    action = `<div class="return-box" data-form><h3>طلب مرتجع بانتظار الموافقة</h3><div class="subtle">طلبه ${escapeLiveText(staffName(invoiceState.staff, pending.requested_by))} · ${timeText(pending.created_at)}</div>${linesOf(pending)}<div class="subtle">السبب: ${escapeLiveText(pending.reason)}</div><div class="hint">قيمة المرتجع ${moneyText(value)}: ${splitText(invoice, value)}.</div>${invoiceState.approvable.has(invoice.shop_id) ? `${refund ? `<div class="field"><label for="return-method">طريقة رد المال</label><select id="return-method">${refundOptions(invoice, pending.refund_method)}</select></div>` : ''}<div class="field"><label for="return-note">ملاحظة (اختياري)</label><input id="return-note" maxlength="500"></div><div class="return-actions"><button class="primary-btn" id="return-approve">موافقة وإرجاع الكمية</button><button class="secondary-btn" id="return-reject">رفض</button></div>` : '<div class="subtle">يوافق عليه مدير المحل أو مساعده أو الإدارة.</div>'}</div>`;
   } else if (invoiceState.returnable.has(invoice.shop_id) && lines.some(line => returnedTenths(invoice, returnLines, line.id) < toTenths(line.quantity))) {
     action = '<button class="secondary-btn" id="return-start">طلب مرتجع</button><div id="return-form"></div>';
   }
   const decided = invoice.returns.filter(row => row.state !== 'pending');
-  const log = decided.length ? `<div class="collection-log"><h3>المرتجعات</h3>${decided.map(row => `<div class="collection-item"><span>${row.state === 'completed' ? 'مرتجع' : 'طلب مرفوض'} · ${escapeLiveText(row.reason)}<small>${timeText(row.approved_at)} · طلبه ${escapeLiveText(staffName(invoiceState.staff, row.requested_by))} · ${row.state === 'completed' ? 'وافق عليه' : 'رفضه'} ${escapeLiveText(staffName(invoiceState.staff, row.approved_by))}${toCents(row.refund_lyd) ? ` · رُد ${moneyText(toCents(row.refund_lyd))} ${PAYMENT_LABELS[row.refund_method]}` : ''}${row.decision_note ? ` · ${escapeLiveText(row.decision_note)}` : ''}</small></span><b>${moneyText(toCents(row.value_lyd))}</b></div>`).join('')}</div>` : '';
+  const log = decided.length ? `<div class="collection-log"><h3>المرتجعات</h3>${decided.map(row => `<div class="collection-item"><span>${row.state === 'completed' ? 'مرتجع' : 'طلب مرفوض'} · ${escapeLiveText(row.reason)}<small>${timeText(row.approved_at)} · طلبه ${escapeLiveText(staffName(invoiceState.staff, row.requested_by))} · ${row.state === 'completed' ? 'وافق عليه' : 'رفضه'} ${escapeLiveText(staffName(invoiceState.staff, row.approved_by))}${toCents(row.refund_lyd) ? ` · ${row.refund_method === 'deposit' ? `بقي ${moneyText(toCents(row.refund_lyd))} رصيدًا للعميل` : `رُد ${moneyText(toCents(row.refund_lyd))} ${PAYMENT_LABELS[row.refund_method]}`}` : ''}${row.decision_note ? ` · ${escapeLiveText(row.decision_note)}` : ''}</small></span><b>${moneyText(toCents(row.value_lyd))}</b></div>`).join('')}</div>` : '';
   return action + log;
 }
 
@@ -580,8 +607,10 @@ function bindReturns(invoice, lines, returnLines) {
   const decide = (button, approve) => {
     if (!button) return;
     const refund = refundFor(invoice, toCents(pending?.value_lyd || 0));
-    button.onclick = () => sendSalesForm(button, 'decide_return', { p_return_id: pending.id, p_approve: approve, p_refund_method: document.getElementById('return-method')?.value || null, p_expected_refund: refund / 100, p_note: document.getElementById('return-note').value.trim() },
-      reload, result => approve ? `تم المرتجع وعادت الكمية إلى المخزن.${result.refund > 0 ? ` سلّم الزبون ${moneyText(toCents(result.refund))}.` : ''}` : 'رُفض طلب المرتجع. لم يتغير المخزون ولا الصندوق.');
+    const kept = () => document.getElementById('return-method')?.value === 'deposit';
+    let toBalance = false;
+    button.onclick = () => { toBalance = kept(); sendSalesForm(button, 'decide_return', { p_return_id: pending.id, p_approve: approve, p_refund_method: document.getElementById('return-method')?.value || null, p_expected_refund: refund / 100, p_note: document.getElementById('return-note').value.trim() },
+      reload, result => approve ? `تم المرتجع وعادت الكمية إلى المخزن.${result.refund > 0 ? toBalance ? ` أُضيف ${moneyText(toCents(result.refund))} إلى رصيد العميل.` : ` سلّم الزبون ${moneyText(toCents(result.refund))}.` : ''}` : 'رُفض طلب المرتجع. لم يتغير المخزون ولا الصندوق.'); };
   };
   decide(document.getElementById('return-approve'), true);
   decide(document.getElementById('return-reject'), false);
@@ -594,7 +623,7 @@ function showReturnForm(invoice, lines, returnLines, reload) {
   const open = lines.map(line => ({ line, left: toTenths(line.quantity) - returnedTenths(invoice, returnLines, line.id) })).filter(row => row.left > 0);
   const box = document.getElementById('return-form');
   box.className = 'return-box';
-  box.innerHTML = `<div data-form><h3>طلب مرتجع</h3>${open.map(({ line, left }) => `<div class="cart-item"><div class="cart-item-info"><b>${lineLabel(line)}</b><small>يمكن إرجاع ${formatQuantity(left, line.unit)} ${INVENTORY_UNITS[line.unit]}</small></div><div class="qty"><input data-return-line="${line.id}" inputmode="decimal" dir="ltr" placeholder="0" aria-label="كمية المرتجع من ${lineLabel(line)}"></div></div>`).join('')}<button class="secondary-btn" id="return-all">كل الكميات</button><div class="field"><label for="return-reason">السبب</label><input id="return-reason" maxlength="500" placeholder="مثال: عيب في القماش"></div><div class="field"><label for="return-request-method">طريقة رد المال إن وُجد</label><select id="return-request-method">${paymentOptions(invoice.payments[0]?.method)}</select></div><div class="hint" id="return-summary" role="status"></div><button class="primary-btn" id="return-save" disabled>إرسال الطلب للموافقة</button></div>`;
+  box.innerHTML = `<div data-form><h3>طلب مرتجع</h3>${open.map(({ line, left }) => `<div class="cart-item"><div class="cart-item-info"><b>${lineLabel(line)}</b><small>يمكن إرجاع ${formatQuantity(left, line.unit)} ${INVENTORY_UNITS[line.unit]}</small></div><div class="qty"><input data-return-line="${line.id}" inputmode="decimal" dir="ltr" placeholder="0" aria-label="كمية المرتجع من ${lineLabel(line)}"></div></div>`).join('')}<button class="secondary-btn" id="return-all">كل الكميات</button><div class="field"><label for="return-reason">السبب</label><input id="return-reason" maxlength="500" placeholder="مثال: عيب في القماش"></div><div class="field"><label for="return-request-method">طريقة رد المال إن وُجد</label><select id="return-request-method">${refundOptions(invoice, invoice.payments[0]?.method)}</select></div><div class="hint" id="return-summary" role="status"></div><button class="primary-btn" id="return-save" disabled>إرسال الطلب للموافقة</button></div>`;
   const inputs = [...box.querySelectorAll('[data-return-line]')];
   const read = () => {
     const items = new Map();
@@ -689,7 +718,7 @@ function drawCash() {
   const candidates = [...new Set([me, ...members])].filter(userId => !session.members.includes(userId));
   const activeCategories = categories.filter(row => row.active);
   const categoryName = id => categories.find(row => row.id === id)?.name || 'بلا تصنيف';
-  screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot"></span><span>الصندوق مفتوح منذ ${timeText(session.opened_at)} · فتحه ${escapeLiveText(staffName(staff, session.opened_by))}</span></div><div class="cash-totals">${tile('رصيد الافتتاح', cents('opening_cash'))}${tile('مقبوض نقدًا', cents('cash_in'))}${tile('مقبوض بالبطاقة', cents('card_in'))}${tile('حوالات بنكية', cents('bank_in'))}</div><div class="cash-totals three">${tile('مصاريف نقدية', cents('cash_expenses'))}${tile('مردود للزبائن نقدًا', cents('cash_refunds'))}${cents('transfers_in') ? tile('مقبوض من محلات أخرى', cents('transfers_in')) : ''}${cents('transfers_out') ? tile('مدفوع لمحلات أخرى', cents('transfers_out')) : ''}${tile('النقد المتوقع في الدرج', cents('expected_cash_lyd'))}</div>${may['cash.close'] ? `<div data-form><h3>إقفال الصندوق</h3><div class="field"><label for="cash-counted">النقد المعدود (د.ل)</label><input id="cash-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="card-counted">إجمالي البطاقة من جهاز البطاقات (د.ل)</label><input id="card-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="cash-left">النقد الذي يبقى في الدرج للغد (د.ل)</label><input id="cash-left" inputmode="decimal" dir="ltr"></div><div class="hint" id="cash-close-summary" role="status">عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.</div><button class="primary-btn" id="cash-close-save" disabled>إقفال الصندوق</button></div>` : ''}<div class="expense-list" data-form><h3>المخوّلون على هذه الجلسة</h3>${session.members.map(userId => `<div class="expense-row"><span>${escapeLiveText(staffName(staff, userId))}</span></div>`).join('')}${may['cash.authorize'] && candidates.length ? `<div class="field"><label for="cash-member">إضافة موظف</label><select id="cash-member">${candidates.map(userId => `<option value="${userId}">${escapeLiveText(staffName(staff, userId))}</option>`).join('')}</select></div><button class="secondary-btn" id="cash-member-save">إضافة إلى الجلسة</button>` : ''}</div></section><section class="card pos-panel">${may['expense.create'] ? session.joined ? `<div data-form><h2>تسجيل مصروف</h2><div class="field"><label for="live-expense-category">التصنيف</label><select id="live-expense-category"><option value="">بلا تصنيف</option>${activeCategories.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')}</select></div><div class="field"><label for="live-expense-details">التفاصيل</label><input id="live-expense-details" placeholder="مثال: أجرة نقل بضاعة" maxlength="300"></div><div class="field"><label for="live-expense-amount">المبلغ (د.ل)</label><input id="live-expense-amount" inputmode="decimal" dir="ltr"></div><div class="field"><label for="live-expense-method">طريقة الدفع</label><select id="live-expense-method">${paymentOptions()}</select></div><button class="primary-btn" id="live-expense-save">تسجيل المصروف</button></div>` : `<div class="hint">${SALES_ERRORS['not authorized on session']}</div>` : ''}${may['expense.manage'] ? '<div class="field"><label for="live-category-name">تصنيف جديد</label><div class="sale-amount"><input id="live-category-name" maxlength="80"><button class="secondary-btn" id="live-category-save">إضافة</button></div></div>' : ''}<div class="expense-list"><h3>مصاريف هذه الجلسة</h3>${expenses.map(row => `<div class="expense-row"><span>${escapeLiveText(row.details)}<br><small>${escapeLiveText(categoryName(row.category_id))} · ${PAYMENT_LABELS[row.method]} · ${escapeLiveText(staffName(staff, row.created_by))}</small></span><b>${moneyText(toCents(row.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد مصاريف.</div>'}</div>${history10}</section>`;
+  screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot"></span><span>الصندوق مفتوح منذ ${timeText(session.opened_at)} · فتحه ${escapeLiveText(staffName(staff, session.opened_by))}</span></div><div class="cash-totals">${tile('رصيد الافتتاح', cents('opening_cash'))}${tile('مقبوض نقدًا', cents('cash_in'))}${tile('مقبوض بالبطاقة', cents('card_in'))}${tile('حوالات بنكية', cents('bank_in'))}${[['cash_deposits', 'إيداعات عملاء نقدًا'], ['card_deposits', 'إيداعات عملاء بالبطاقة'], ['bank_deposits', 'إيداعات عملاء بحوالة'], ['cash_deposits_out', 'أُرجع من الأرصدة نقدًا'], ['card_deposits_out', 'أُرجع من الأرصدة بالبطاقة'], ['bank_deposits_out', 'أُرجع من الأرصدة بحوالة']].map(([key, label]) => cents(key) ? tile(label, cents(key)) : '').join('')}</div><div class="cash-totals three">${tile('مصاريف نقدية', cents('cash_expenses'))}${tile('مردود للزبائن نقدًا', cents('cash_refunds'))}${cents('transfers_in') ? tile('مقبوض من محلات أخرى', cents('transfers_in')) : ''}${cents('transfers_out') ? tile('مدفوع لمحلات أخرى', cents('transfers_out')) : ''}${tile('النقد المتوقع في الدرج', cents('expected_cash_lyd'))}</div>${may['cash.close'] ? `<div data-form><h3>إقفال الصندوق</h3><div class="field"><label for="cash-counted">النقد المعدود (د.ل)</label><input id="cash-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="card-counted">إجمالي البطاقة من جهاز البطاقات (د.ل)</label><input id="card-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="cash-left">النقد الذي يبقى في الدرج للغد (د.ل)</label><input id="cash-left" inputmode="decimal" dir="ltr"></div><div class="hint" id="cash-close-summary" role="status">عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.</div><button class="primary-btn" id="cash-close-save" disabled>إقفال الصندوق</button></div>` : ''}<div class="expense-list" data-form><h3>المخوّلون على هذه الجلسة</h3>${session.members.map(userId => `<div class="expense-row"><span>${escapeLiveText(staffName(staff, userId))}</span></div>`).join('')}${may['cash.authorize'] && candidates.length ? `<div class="field"><label for="cash-member">إضافة موظف</label><select id="cash-member">${candidates.map(userId => `<option value="${userId}">${escapeLiveText(staffName(staff, userId))}</option>`).join('')}</select></div><button class="secondary-btn" id="cash-member-save">إضافة إلى الجلسة</button>` : ''}</div></section><section class="card pos-panel">${may['expense.create'] ? session.joined ? `<div data-form><h2>تسجيل مصروف</h2><div class="field"><label for="live-expense-category">التصنيف</label><select id="live-expense-category"><option value="">بلا تصنيف</option>${activeCategories.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')}</select></div><div class="field"><label for="live-expense-details">التفاصيل</label><input id="live-expense-details" placeholder="مثال: أجرة نقل بضاعة" maxlength="300"></div><div class="field"><label for="live-expense-amount">المبلغ (د.ل)</label><input id="live-expense-amount" inputmode="decimal" dir="ltr"></div><div class="field"><label for="live-expense-method">طريقة الدفع</label><select id="live-expense-method">${paymentOptions()}</select></div><button class="primary-btn" id="live-expense-save">تسجيل المصروف</button></div>` : `<div class="hint">${SALES_ERRORS['not authorized on session']}</div>` : ''}${may['expense.manage'] ? '<div class="field"><label for="live-category-name">تصنيف جديد</label><div class="sale-amount"><input id="live-category-name" maxlength="80"><button class="secondary-btn" id="live-category-save">إضافة</button></div></div>' : ''}<div class="expense-list"><h3>مصاريف هذه الجلسة</h3>${expenses.map(row => `<div class="expense-row"><span>${escapeLiveText(row.details)}<br><small>${escapeLiveText(categoryName(row.category_id))} · ${PAYMENT_LABELS[row.method]} · ${escapeLiveText(staffName(staff, row.created_by))}</small></span><b>${moneyText(toCents(row.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد مصاريف.</div>'}</div>${history10}</section>`;
 
   const close = document.getElementById('cash-close-save');
   if (close) {
@@ -746,12 +775,13 @@ window.renderConnectedHome = async function () {
   const page = document.querySelector('.page');
   page.innerHTML = `<div class="home" id="home-screen"><h1>اليوم ${shops.length > 1 ? 'في كل المحلات' : `في ${escapeLiveText(receiptShopName(shops[0]?.name))}`}</h1><div class="empty-cart">جارٍ التحميل…</div></div>`;
   if (!ids.length) return;
-  let today, invoices, payments, returns, transfers, sessions, copied;
+  let today, invoices, payments, deposits, returns, transfers, sessions, copied;
   try {
     today = await callSales('business_today', {});
-    [invoices, payments, returns, transfers, sessions, copied] = await Promise.all([
+    [invoices, payments, deposits, returns, transfers, sessions, copied] = await Promise.all([
       fetchAllRows(() => db.from('invoices').select('id,shop_id,total_lyd,returned_lyd,refunded_lyd').in('shop_id', ids).eq('state', 'posted').eq('kind', 'sale').eq('sale_date', today).order('id')),
       fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd,method').in('shop_id', ids).eq('received_at', today).order('id')),
+      fetchAllRows(() => db.from('customer_deposits').select('id,kind,amount_lyd,method').in('shop_id', ids).eq('entry_date', today).order('id')),
 Promise.all([['state', 'pending'], ['completed_on', today]].map(([column, value]) => fetchAllRows(() => db.from('return_requests').select('id,shop_id,invoice_id,state,value_lyd,refund_lyd,refund_method,created_at').in('shop_id', ids).eq(column, value).order('id')))).then(lists => lists.flat()),
       menuCan('inventory.transfer') ? fetchAllRows(() => db.from('stock_transfers').select('id,number,source_shop_id,destination_shop_id,sent_at').eq('state', 'in_transit').order('number')) : [],
       menuCan('cash.open') ? fetchAllRows(() => db.from('cash_sessions').select('id,shop_id').in('shop_id', ids).eq('state', 'open').order('id')) : null,
@@ -766,7 +796,8 @@ Promise.all([['state', 'pending'], ['completed_on', today]].map(([column, value]
   const sum = (rows, column) => rows.reduce((total, row) => total + toCents(row[column]), 0);
   const completed = returns.filter(row => row.state === 'completed');
   const net = list => sum(invoices.filter(row => list.includes(row.shop_id)), 'total_lyd') - sum(completed.filter(row => list.includes(row.shop_id)), 'value_lyd');
-  const kept = method => sum(payments.filter(row => row.method === method), 'amount_lyd') - sum(completed.filter(row => row.refund_method === method), 'refund_lyd');
+  const left = (kind, method) => sum(deposits.filter(row => row.kind === kind && row.method === method), 'amount_lyd');
+  const kept = method => sum(payments.filter(row => row.method === method), 'amount_lyd') + left('deposit', method) - left('withdrawal', method) - sum(completed.filter(row => row.refund_method === method), 'refund_lyd');
   const sold = new Set(invoices.map(row => row.id));
   const onCredit = sum(invoices, 'total_lyd') - sum(invoices, 'returned_lyd') + sum(invoices, 'refunded_lyd') - sum(payments.filter(row => sold.has(row.invoice_id)), 'amount_lyd');
   const byShop = shops.map(shop => ({ name: receiptShopName(shop.name), cents: net([shop.id]) }));
@@ -777,6 +808,6 @@ Promise.all([['state', 'pending'], ['completed_on', today]].map(([column, value]
   for (const row of transfers.filter(item => ids.includes(item.source_shop_id) || ids.includes(item.destination_shop_id))) waiting.push([ids.includes(row.destination_shop_id) ? 'تحويل ينتظر الاستلام' : 'تحويل لم يُستلم بعد', `رقم ${row.number} · من ${nameOf(row.source_shop_id)} إلى ${nameOf(row.destination_shop_id)} · ${timeText(row.sent_at)}`, 'متابعة', () => openNavPage('التحويلات')]);
   if (sessions) for (const shop of shops.filter(row => !sessions.some(session => session.shop_id === row.id))) waiting.push(['الصندوق لم يُفتح', receiptShopName(shop.name), 'فتح', () => { document.getElementById('branch').value = shop.id; openNavPage('الصندوق والمصاريف'); }]);
   if (copied === null || Date.now() - new Date(copied) >= BACKUP_DAYS * 864e5) waiting.push(['نزّل نسخة من البيانات', copied ? `آخر نسخة: ${dateTimeText(copied)}` : 'لم تُنزّل أي نسخة بعد', 'فتح', () => openNavPage('نسخة من البيانات')]);
-  page.innerHTML = `<div class="home" id="home-screen"><h1>${page.querySelector('h1').innerHTML}</h1><div class="home-pair"><section><h2>المبيعات</h2><div class="home-total">${formatCents(net(ids))} <small>د.ل</small></div>${shops.length > 1 ? `<div class="home-shops">${byShop.map(row => `<div><span>${escapeLiveText(row.name)}</span><span>${formatCents(row.cents)}</span><i><span style="width:${Math.max(0, row.cents) / most * 100}%"></span></i></div>`).join('')}</div>` : `<div class="sale-note">${invoices.length ? `عدد الفواتير: ${invoices.length}` : 'لا توجد فواتير اليوم بعد.'}</div>`}</section><section class="home-now"><h2>يحتاج منك الآن</h2>${waiting.length ? `<ul>${waiting.slice(0, 6).map(([title, detail, action], index) => `<li><div><b>${title}</b><small>${escapeLiveText(detail)}</small></div><button data-waiting="${index}">${action}</button></li>`).join('')}</ul>${waiting.length > 6 ? `<small>و${waiting.length - 6} غيرها في شاشاتها.</small>` : ''}` : '<p>لا شيء ينتظرك الآن.</p>'}</section></div><section><h2>المقبوض اليوم، ويشمل تحصيل فواتير سابقة</h2><div class="home-pays">${[['نقدًا', kept('cash')], ['بطاقة', kept('card')], ['حوالة', kept('bank_transfer')], ['باقٍ على الحساب من بيع اليوم', onCredit]].map(([label, cents]) => `<div><small>${label}</small><b>${formatCents(cents)}</b></div>`).join('')}</div></section></div>`;
+  page.innerHTML = `<div class="home" id="home-screen"><h1>${page.querySelector('h1').innerHTML}</h1><div class="home-pair"><section><h2>المبيعات</h2><div class="home-total">${formatCents(net(ids))} <small>د.ل</small></div>${shops.length > 1 ? `<div class="home-shops">${byShop.map(row => `<div><span>${escapeLiveText(row.name)}</span><span>${formatCents(row.cents)}</span><i><span style="width:${Math.max(0, row.cents) / most * 100}%"></span></i></div>`).join('')}</div>` : `<div class="sale-note">${invoices.length ? `عدد الفواتير: ${invoices.length}` : 'لا توجد فواتير اليوم بعد.'}</div>`}</section><section class="home-now"><h2>يحتاج منك الآن</h2>${waiting.length ? `<ul>${waiting.slice(0, 6).map(([title, detail, action], index) => `<li><div><b>${title}</b><small>${escapeLiveText(detail)}</small></div><button data-waiting="${index}">${action}</button></li>`).join('')}</ul>${waiting.length > 6 ? `<small>و${waiting.length - 6} غيرها في شاشاتها.</small>` : ''}` : '<p>لا شيء ينتظرك الآن.</p>'}</section></div><section><h2>المقبوض اليوم، ويشمل تحصيل فواتير سابقة وإيداعات العملاء</h2><div class="home-pays">${[['نقدًا', kept('cash')], ['بطاقة', kept('card')], ['حوالة', kept('bank_transfer')], ['باقٍ على الحساب من بيع اليوم', onCredit]].map(([label, cents]) => `<div><small>${label}</small><b>${formatCents(cents)}</b></div>`).join('')}</div></section></div>`;
   page.querySelectorAll('[data-waiting]').forEach(button => button.onclick = () => waiting[button.dataset.waiting][3]());
 };

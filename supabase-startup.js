@@ -137,7 +137,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=19'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=20'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -184,7 +184,7 @@ restoreSession();
 // ---- Customers (live) ----
 const CUSTOMER_COLUMNS = 'id,shop_id,name,phone,area,payment_term_days,marketer_id,notes,archived_at,created_at,previous_purchases_lyd,tags';
 const PAGE_SIZE = 1000;
-let liveCustomerState = { rows: [], invoices: [], paidByInvoice: new Map(), marketers: [], writableShops: new Set(), filter: 'active', selectedId: null };
+let liveCustomerState = { rows: [], invoices: [], paidByInvoice: new Map(), deposits: new Map(), collectable: new Set(), payable: new Set(), marketers: [], writableShops: new Set(), filter: 'active', selectedId: null };
 let liveCustomerRequest = 0;
 
 function escapeLiveText(value) {
@@ -230,14 +230,17 @@ window.renderLiveCustomers = async function () {
     const readable = await shopsAllowedBy(shops, 'user_has_shop_access');
     const shopIds = [...readable];
     if (shopIds.length) {
-      const [writable, rows, invoices, payments, marketers] = await Promise.all([
+      const [writable, rows, invoices, payments, deposits, kept, marketers, collectable, payable] = await Promise.all([
         shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'customer.manage' }),
         fetchAllRows(() => db.from('customers').select(CUSTOMER_COLUMNS).in('shop_id', shopIds).order('name').order('id')),
         fetchAllRows(() => db.from('invoices').select('id,kind,invoice_number,customer_id,sale_date,subtotal_lyd,total_lyd,returned_lyd,refunded_lyd').in('shop_id', shopIds).eq('state', 'posted').order('sale_date', { ascending: false }).order('id')),
-        fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd').in('shop_id', shopIds).order('id')),
-        loadMarketers()
+        fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd,method,created_at').in('shop_id', shopIds).order('id')),
+        fetchAllRows(() => db.from('customer_deposits').select('id,customer_id,kind,amount_lyd,method,note,created_at').in('shop_id', shopIds).order('id')),
+        fetchAllRows(() => db.from('return_requests').select('id,invoice_id,refund_lyd,approved_at').in('shop_id', shopIds).eq('refund_method', 'deposit').eq('state', 'completed').gt('refund_lyd', 0).order('id')),
+        loadMarketers(),
+        ...['invoice.collect', 'return.approve'].map(code => shopsAllowedBy(shops.filter(shop => readable.has(shop.id)), 'user_has_shop_permission', { permission_code: code }))
       ]);
-      loaded = { writable, rows, invoices, payments, marketers, readable };
+      loaded = { writable, rows, invoices, payments, deposits, kept, marketers, collectable, payable, readable };
     } else {
       loaded = { readable };
     }
@@ -266,6 +269,9 @@ window.renderLiveCustomers = async function () {
     rows: loaded.rows,
     invoices: loaded.invoices,
     paidByInvoice,
+    deposits: depositEntries(loaded),
+    collectable: loaded.collectable,
+    payable: loaded.payable,
     marketers: loaded.marketers,
     writableShops: loaded.writable
   });
@@ -301,6 +307,19 @@ function matchesLiveFilter(customer) {
 const loadMarketers = () => fetchAllRows(() => db.from('marketers').select('id,name,phone,active').eq('company_id', window.AlnoorLiveContext.companyId).order('name').order('id'));
 const liveMarketer = customer => liveCustomerState.marketers.find(row => row.id === customer.marketer_id)?.name || '';
 
+// Everything that moved a customer's balance, newest first: left, handed back, used on an invoice, or kept from a return.
+function depositEntries({ invoices, payments, deposits, kept }) {
+  const entries = new Map();
+  const add = (customerId, entry) => entries.set(customerId, [...(entries.get(customerId) || []), entry]);
+  const invoiceOf = new Map(invoices.map(invoice => [invoice.id, invoice]));
+  for (const row of deposits) add(row.customer_id, { id: row.id, at: row.created_at, cents: (row.kind === 'deposit' ? 1 : -1) * toCents(row.amount_lyd), label: `${row.kind === 'deposit' ? 'إيداع' : 'إرجاع للعميل'} ${PAYMENT_LABELS[row.method]}`, note: row.note });
+  for (const row of payments) if (row.method === 'deposit') { const invoice = invoiceOf.get(row.invoice_id); add(invoice.customer_id, { at: row.created_at, cents: -toCents(row.amount_lyd), label: `دفع ${invoiceName(invoice)}` }); }
+  for (const row of kept) { const invoice = invoiceOf.get(row.invoice_id); add(invoice.customer_id, { at: row.approved_at, cents: toCents(row.refund_lyd), label: `مرتجع ${invoiceName(invoice)}` }); }
+  for (const rows of entries.values()) rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return entries;
+}
+const liveDeposit = customerId => (liveCustomerState.deposits.get(customerId) || []).reduce((sum, entry) => sum + entry.cents, 0);
+
 function liveCustomerTotals(customerId) {
   const invoices = liveCustomerState.invoices.filter(invoice => invoice.customer_id === customerId).map(invoice => {
     const total = toCents(invoice.total_lyd) - toCents(invoice.returned_lyd);
@@ -329,7 +348,7 @@ function drawLiveCustomerList() {
   document.getElementById('live-customer-count').textContent = `العدد: ${rows.length}`;
   list.innerHTML = rows.map(customer => {
     const marketer = liveMarketer(customer);
-    return `<button class="customer-row ${customer.id === liveCustomerState.selectedId ? 'selected' : ''}" data-live-customer="${customer.id}"><span class="customer-avatar">${escapeLiveText(customer.name.slice(0, 1))}</span><span class="customer-row-info"><b>${escapeLiveText(customer.name)}</b><small>${escapeLiveText(customer.phone || 'بدون هاتف')} · ${escapeLiveText(customer.area || 'بدون منطقة')}${customer.tags ? ` · ${escapeLiveText(customer.tags)}` : ''}${marketer ? ` · مسوق: ${escapeLiveText(marketer)}` : ''}</small></span><span class="customer-due">مستحق ${formatCents(liveCustomerTotals(customer.id).due)} د.ل</span></button>`;
+    return `<button class="customer-row ${customer.id === liveCustomerState.selectedId ? 'selected' : ''}" data-live-customer="${customer.id}"><span class="customer-avatar">${escapeLiveText(customer.name.slice(0, 1))}</span><span class="customer-row-info"><b>${escapeLiveText(customer.name)}</b><small>${escapeLiveText(customer.phone || 'بدون هاتف')} · ${escapeLiveText(customer.area || 'بدون منطقة')}${customer.tags ? ` · ${escapeLiveText(customer.tags)}` : ''}${marketer ? ` · مسوق: ${escapeLiveText(marketer)}` : ''}</small></span><span class="customer-due">مستحق ${formatCents(liveCustomerTotals(customer.id).due)} د.ل${liveDeposit(customer.id) ? `<br><small>له رصيد ${formatCents(liveDeposit(customer.id))} د.ل</small>` : ''}</span></button>`;
   }).join('') || '<div class="empty-cart">لا توجد نتائج.</div>';
   list.querySelectorAll('[data-live-customer]').forEach(button => button.onclick = () => drawLiveCustomerProfile(button.dataset.liveCustomer));
 }
@@ -353,7 +372,8 @@ function drawLiveCustomerProfile(customerId) {
   const termDays = Number(customer.payment_term_days);
   const detail = (label, value) => `<div><small>${label}</small><b>${escapeLiveText(value)}</b></div>`;
   document.getElementById('live-profile-name').textContent = customer.name;
-  document.getElementById('live-customer-profile').innerHTML = `<div class="profile-details">${detail('المحل', shop?.name || '—')}${detail('الهاتف', customer.phone || '—')}${detail('المدينة / المنطقة', customer.area || '—')}${customer.tags ? detail('التاغ', customer.tags) : ''}${detail('المسوق', marketerText)}${detail('شروط الدفع', termDays ? `${termDays} يوم` : 'الدفع عند البيع')}${detail('الحالة', customer.archived_at ? 'مؤرشف' : 'نشط')}${detail('عدد الفواتير المسجلة', totals.invoices.length)}${detail('إجمالي الفواتير', `${formatCents(totals.total)} د.ل`)}${detail('إجمالي المقبوض', `${formatCents(totals.paid)} د.ل`)}${detail('المستحق عليه', `${formatCents(totals.due)} د.ل`)}${toCents(customer.previous_purchases_lyd || 0) ? detail('مشترياته قبل النظام', `${formatCents(toCents(customer.previous_purchases_lyd))} د.ل`) : ''}</div><div class="subtle">ملاحظات: ${escapeLiveText(customer.notes || 'لا توجد ملاحظات')}</div><div class="customer-history"><h3>الفواتير</h3>${totals.invoices.map(invoice => `<div class="collection-item"><span>${escapeLiveText(invoiceName(invoice))}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></div>`).join('') || '<div class="subtle">لا توجد فواتير بعد.</div>'}</div>`;
+  document.getElementById('live-customer-profile').innerHTML = `<div class="profile-details">${detail('المحل', shop?.name || '—')}${detail('الهاتف', customer.phone || '—')}${detail('المدينة / المنطقة', customer.area || '—')}${customer.tags ? detail('التاغ', customer.tags) : ''}${detail('المسوق', marketerText)}${detail('شروط الدفع', termDays ? `${termDays} يوم` : 'الدفع عند البيع')}${detail('الحالة', customer.archived_at ? 'مؤرشف' : 'نشط')}${detail('عدد الفواتير المسجلة', totals.invoices.length)}${detail('إجمالي الفواتير', `${formatCents(totals.total)} د.ل`)}${detail('إجمالي المقبوض', `${formatCents(totals.paid)} د.ل`)}${detail('المستحق عليه', `${formatCents(totals.due)} د.ل`)}${toCents(customer.previous_purchases_lyd || 0) ? detail('مشترياته قبل النظام', `${formatCents(toCents(customer.previous_purchases_lyd))} د.ل`) : ''}</div><div class="subtle">ملاحظات: ${escapeLiveText(customer.notes || 'لا توجد ملاحظات')}</div><div class="customer-history" id="deposit-section"></div><div class="customer-history"><h3>الفواتير</h3>${totals.invoices.map(invoice => `<div class="collection-item"><span>${escapeLiveText(invoiceName(invoice))}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></div>`).join('') || '<div class="subtle">لا توجد فواتير بعد.</div>'}</div>`;
+  drawCustomerDeposit(customer, totals.due);
   const canManage = liveCustomerState.writableShops.has(customer.shop_id);
   if (isManagement()) document.getElementById('live-customer-profile').insertAdjacentHTML('beforeend', `<details><summary>الدين السابق قبل هذا النظام</summary><div class="field"><label for="opening-amount">المبلغ الذي كان على العميل (د.ل)</label><input id="opening-amount" inputmode="decimal" dir="ltr" value="${formatCents(toCents(totals.invoices.find(invoice => invoice.kind === 'opening')?.subtotal_lyd || 0))}"></div><button class="secondary-btn" id="opening-save">حفظ الدين السابق</button></details>`);
   document.getElementById('opening-save')?.addEventListener('click', async event => {
@@ -372,6 +392,43 @@ function drawLiveCustomerProfile(customerId) {
     document.getElementById('live-customer-archive').onclick = () => toggleLiveCustomerArchive(customer);
   }
   drawLiveCustomerList();
+}
+
+// ---- Money the customer left with the shop ----
+function drawCustomerDeposit(customer, due) {
+  const section = document.getElementById('deposit-section');
+  const entries = liveCustomerState.deposits.get(customer.id) || [];
+  const balance = liveDeposit(customer.id);
+  const mayTake = liveCustomerState.collectable.has(customer.shop_id) && !customer.archived_at;
+  const mayReturn = balance > 0 && liveCustomerState.payable.has(customer.shop_id);
+  if (!entries.length && !mayTake) return;
+  section.innerHTML = `<h3>رصيد العميل عندنا: ${moneyText(balance)}</h3><div class="profile-actions" style="margin:10px 0">${mayTake ? '<button class="primary-btn" data-deposit="deposit">إيداع مبلغ</button>' : ''}${mayReturn ? '<button class="secondary-btn" data-deposit="withdrawal">إرجاع من الرصيد</button>' : ''}</div><div id="deposit-form"></div>${entries.slice(0, 50).map(entry => `<div class="collection-item"><span>${escapeLiveText(entry.label)}<small>${timeText(entry.at)}${entry.note ? ` · ${escapeLiveText(entry.note)}` : ''}</small></span><span><b>${entry.cents < 0 ? '−' : '+'} ${moneyText(Math.abs(entry.cents))}</b>${entry.id ? ` <button class="secondary-btn" data-deposit-print="${entry.id}">سند</button>` : ''}</span></div>`).join('')}`;
+  section.querySelectorAll('[data-deposit]').forEach(button => button.onclick = () => showDepositForm(customer, button.dataset.deposit, balance, due));
+  section.querySelectorAll('[data-deposit-print]').forEach(button => button.onclick = () => window.printReceipt(button, null, null, button.dataset.depositPrint));
+}
+
+function showDepositForm(customer, kind, balance, due) {
+  const taking = kind === 'deposit';
+  const box = document.getElementById('deposit-form');
+  showLiveMessage();
+  box.className = 'return-box';
+  box.innerHTML = `<div data-form><h3>${taking ? 'إيداع مبلغ للعميل' : 'إرجاع مبلغ من رصيد العميل'}</h3><div class="field"><label for="deposit-amount">المبلغ (د.ل)</label><input id="deposit-amount" inputmode="decimal" dir="ltr"></div><div class="field"><label for="deposit-method">${taking ? 'طريقة الدفع' : 'طريقة الإرجاع'}</label><select id="deposit-method">${paymentOptions()}</select></div><div class="field"><label for="deposit-note">ملاحظة (اختياري)</label><input id="deposit-note" maxlength="300"></div>${taking && due > 0 ? `<div class="hint">على العميل دين ${moneyText(due)}. الإيداع لا يسدده وحده. لتسديده افتح الفاتورة وسجّل دفعة.</div>` : ''}<div class="hint" id="deposit-summary" role="status"></div><div class="return-actions"><button class="primary-btn" id="deposit-save">${taking ? 'تسجيل الإيداع' : 'تسجيل الإرجاع'}</button><button class="secondary-btn" id="deposit-cancel">إلغاء</button></div></div>`;
+  const save = document.getElementById('deposit-save');
+  const update = () => {
+    const cents = readCents('deposit-amount');
+    const problem = cents === null ? SALES_ERRORS['invalid amount'] : !cents ? 'اكتب المبلغ.' : !taking && cents > balance ? `المبلغ أكبر من رصيد العميل (${moneyText(balance)}).` : '';
+    save.disabled = Boolean(problem);
+    document.getElementById('deposit-summary').textContent = problem || `يصير رصيد العميل ${moneyText(balance + (taking ? cents : -cents))}.`;
+  };
+  document.getElementById('deposit-amount').oninput = update;
+  document.getElementById('deposit-cancel').onclick = () => { box.className = ''; box.innerHTML = ''; };
+  save.onclick = () => {
+    const cents = readCents('deposit-amount');
+    sendSalesForm(save, 'record_customer_deposit', { p_customer_id: customer.id, p_kind: kind, p_amount: cents / 100, p_method: document.getElementById('deposit-method').value, p_note: document.getElementById('deposit-note').value.trim(), p_request_id: crypto.randomUUID() },
+      () => window.renderLiveCustomers(), () => taking ? `سُجّل إيداع ${moneyText(cents)} للعميل ${customer.name}. اطبع له السند من القائمة.` : `سُجّل إرجاع ${moneyText(cents)}. سلّم العميل المبلغ.`);
+  };
+  update();
+  document.getElementById('deposit-amount').focus();
 }
 
 const liveMarketerOptions = selectedId => `<option value="">بلا مسوق</option>${liveCustomerState.marketers.filter(row => row.active || row.id === selectedId).map(row => `<option value="${row.id}" ${row.id === selectedId ? 'selected' : ''}>${escapeLiveText(row.name)}</option>`).join('')}`;
@@ -425,5 +482,6 @@ async function saveLiveCustomer(customer, values, button) {
 }
 
 function toggleLiveCustomerArchive(customer) {
+  if (!customer.archived_at && liveDeposit(customer.id) > 0) return showLiveMessage(`للعميل رصيد ${moneyText(liveDeposit(customer.id))}. أرجعه له قبل الأرشفة.`);
   return saveLiveCustomer(customer, { archived_at: customer.archived_at ? null : new Date().toISOString() }, document.getElementById('live-customer-archive'));
 }

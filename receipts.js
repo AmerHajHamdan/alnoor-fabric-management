@@ -129,10 +129,13 @@ async function loadReceipt(invoiceId, paymentId) {
     loadStaff()
   ]);
   if (error) throw error;
-  const [settings, customer] = await Promise.all([
+  const [settings, returns, customer] = await Promise.all([
     loadReceiptSettings(invoice.shop_id),
+    toCents(invoice.refunded_lyd) ? db.from('return_requests').select('refund_lyd').eq('invoice_id', invoiceId).eq('state', 'completed').eq('refund_method', 'deposit').then(result => { if (result.error) throw result.error; return result.data; }) : [],
     invoice.customer_id ? db.from('customers').select('name').eq('id', invoice.customer_id).maybeSingle() : null
   ]);
+  const kept = returns.reduce((sum, row) => sum + toCents(row.refund_lyd), 0);
+  const balance = kept || payments.some(row => row.method === 'deposit') ? (await loadDeposits([invoice.shop_id])).get(invoice.customer_id) || 0 : null;
   if (customer?.error) throw customer.error;
   const shopName = window.AlnoorDemo.shops.find(shop => shop.id === invoice.shop_id)?.name;
   const cents = Object.fromEntries(['subtotal', 'discount', 'total', 'returned', 'refunded'].map(key => [key, toCents(invoice[`${key}_lyd`])]));
@@ -145,7 +148,7 @@ async function loadReceipt(invoiceId, paymentId) {
     { text: `التاريخ: ${receiptTime(payment.created_at)}` }, ...customerLine,
     { text: invoice.kind === 'opening' ? 'عن: رصيد سابق' : `عن الفاتورة: ${ltrText(invoice.invoice_number)}` }, { text: `المستلم: ${staffName(staff, payment.received_by)}` },
     { rule: true },
-    { label: `المقبوض ${PAYMENT_LABELS[payment.method]}`, value: moneyText(toCents(payment.amount_lyd)), size: 28, bold: true },
+    { label: `${payment.method === 'deposit' ? 'مدفوع' : 'المقبوض'} ${METHOD_LABELS[payment.method]}`, value: moneyText(toCents(payment.amount_lyd)), size: 28, bold: true },
     ...(toCents(payment.discount_lyd) ? [{ label: 'خصم', value: moneyText(toCents(payment.discount_lyd)) }] : []),
     { label: invoice.kind === 'opening' ? 'المتبقي من الرصيد السابق' : 'المتبقي على الفاتورة الآن', value: moneyText(due) },
     ...receiptFoot(settings)
@@ -161,16 +164,38 @@ async function loadReceipt(invoiceId, paymentId) {
     ...(cents.discount ? [{ label: 'المجموع', value: moneyText(cents.subtotal) }, { label: 'الخصم', value: moneyText(cents.discount) }] : []),
     { label: 'الإجمالي', value: moneyText(cents.total), size: 30, bold: true },
     ...(cents.returned ? [{ label: 'المرتجع', value: moneyText(cents.returned) }] : []),
-    ...payments.map(row => ({ label: `مدفوع ${PAYMENT_LABELS[row.method]}${receiptTime(row.created_at, false) === receiptTime(invoice.created_at, false) ? '' : ` · ${receiptTime(row.created_at, false)}`}`, value: moneyText(toCents(row.amount_lyd)) })),
-    ...(cents.refunded ? [{ label: 'مردود للزبون', value: moneyText(cents.refunded) }] : []),
+    ...payments.map(row => ({ label: `مدفوع ${METHOD_LABELS[row.method]}${receiptTime(row.created_at, false) === receiptTime(invoice.created_at, false) ? '' : ` · ${receiptTime(row.created_at, false)}`}`, value: moneyText(toCents(row.amount_lyd)) })),
+    ...(cents.refunded > kept ? [{ label: 'مردود للزبون', value: moneyText(cents.refunded - kept) }] : []),
+    ...(kept ? [{ label: 'من المرتجع إلى رصيد العميل', value: moneyText(kept) }] : []),
+    ...(balance === null ? [] : [{ label: 'رصيد العميل الباقي عندنا الآن', value: moneyText(balance) }]),
     ...(due > 0 ? [{ label: 'المتبقي على العميل', value: moneyText(due), bold: true }] : []),
     ...receiptFoot(settings)
   ];
   return { canvas: drawReceipt(rows), ip: settings.printer_ip };
 }
 
+// The customer's proof of money left with the shop, or handed back.
+async function loadDepositReceipt(depositId) {
+  const [{ data: entry, error }, staff] = await Promise.all([
+    db.from('customer_deposits').select('shop_id,customer_id,kind,amount_lyd,method,note,created_by,created_at,customers(name)').eq('id', depositId).single(),
+    loadStaff()
+  ]);
+  if (error) throw error;
+  const [settings, balances] = await Promise.all([loadReceiptSettings(entry.shop_id), loadDeposits([entry.shop_id])]);
+  const taken = entry.kind === 'deposit';
+  return { ip: settings.printer_ip, canvas: drawReceipt([
+    ...receiptHead(settings, window.AlnoorDemo.shops.find(shop => shop.id === entry.shop_id)?.name, taken ? 'سند إيداع' : 'سند إرجاع من الرصيد'),
+    { text: `التاريخ: ${receiptTime(entry.created_at)}` }, { text: `العميل: ${entry.customers.name}` }, { text: `الموظف: ${staffName(staff, entry.created_by)}` },
+    ...(entry.note ? [{ text: `ملاحظة: ${entry.note}` }] : []),
+    { rule: true },
+    { label: `${taken ? 'أودع' : 'استلم العميل'} ${PAYMENT_LABELS[entry.method]}`, value: moneyText(toCents(entry.amount_lyd)), size: 28, bold: true },
+    { label: 'رصيد العميل عندنا الآن', value: moneyText(balances.get(entry.customer_id) || 0) },
+    ...receiptFoot(settings)
+  ]) };
+}
+
 // One press prints on the shop's printer; the window stays open only when something needs attention.
-window.printReceipt = async function (opener, invoiceId, paymentId) {
+window.printReceipt = async function (opener, invoiceId, paymentId, depositId) {
   opener.disabled = true;
   document.getElementById('receipt-modal')?.remove();
   const modal = document.createElement('div');
@@ -185,9 +210,9 @@ window.printReceipt = async function (opener, invoiceId, paymentId) {
   const status = modal.querySelector('#receipt-status');
   let receipt;
   try {
-    receipt = await loadReceipt(invoiceId, paymentId);
+    receipt = await (depositId ? loadDepositReceipt(depositId) : loadReceipt(invoiceId, paymentId));
   } catch (error) {
-    status.textContent = `تعذر تجهيز الإيصال. ${salesErrorText(error)} الفاتورة محفوظة.`;
+    status.textContent = `تعذر تجهيز الإيصال. ${salesErrorText(error)} ${depositId ? 'العملية' : 'الفاتورة'} محفوظة.`;
     return;
   }
   if (!modal.isConnected) return;
