@@ -760,7 +760,7 @@ window.renderLiveCash = async function () {
       session ? callSales('cash_session_totals', { p_session_id: session.id }) : null,
       session ? fetchAllRows(() => db.from('expenses').select('id,category_id,created_by,details,amount_lyd,method,created_at').eq('cash_session_id', session.id).order('created_at', { ascending: false }).order('id')) : [],
       fetchAllRows(() => db.from('expense_categories').select('id,name,active').eq('shop_id', shop.id).order('name').order('id')),
-      db.from('cash_sessions').select('id,opened_at,closed_at,closed_by,counted_cash_lyd,left_cash_lyd,difference_lyd,card_difference_lyd').eq('shop_id', shop.id).eq('state', 'closed').order('closed_at', { ascending: false }).limit(10).then(({ data, error }) => { if (error) throw error; return data; }),
+      db.from('cash_sessions').select('id,opened_by,opened_at,closed_at,closed_by,counted_cash_lyd,left_cash_lyd,difference_lyd,card_difference_lyd').eq('shop_id', shop.id).eq('state', 'closed').order('closed_at', { ascending: false }).limit(10).then(({ data, error }) => { if (error) throw error; return data; }),
       loadStaff(),
       ...codes.map(code => mayInShop(shop.id, code))
     ]);
@@ -783,13 +783,15 @@ function drawCash() {
   const reload = () => window.renderLiveCash();
   const cents = key => toCents(totals[key]);
   const tile = (label, value) => `<div class="cash-tile"><small>${label}</small><b>${moneyText(value)}</b></div>`;
-  const history10 = `<div class="expense-list"><h3>آخر الجلسات</h3>${history.map(row => `<div class="expense-row"><span>${timeText(row.closed_at)} · أقفلها ${escapeLiveText(staffName(staff, row.closed_by))}<br><small>النقد ${signedMoney(toCents(row.difference_lyd))} · البطاقة ${signedMoney(toCents(row.card_difference_lyd))}</small></span><b>${moneyText(toCents(row.counted_cash_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد جلسات مقفلة.</div>'}</div>`;
+  const history10 = `<div class="expense-list"><h3>آخر الجلسات</h3>${history.map(row => `<div class="expense-row"><span>${timeText(row.closed_at)} · أقفلها ${escapeLiveText(staffName(staff, row.closed_by))}<br><small>النقد ${signedMoney(toCents(row.difference_lyd))} · البطاقة ${signedMoney(toCents(row.card_difference_lyd))}</small></span><span><b>${moneyText(toCents(row.counted_cash_lyd))}</b> <button class="secondary-btn" data-session-sales="${row.id}">المبيعات</button></span></div>`).join('') || '<div class="subtle">لا توجد جلسات مقفلة.</div>'}</div>`;
+  const bindSales = () => document.querySelectorAll('[data-session-sales]').forEach(button => button.onclick = () => renderSessionSales(shop, [session, ...history].find(row => row?.id === button.dataset.sessionSales)));
   const screen = document.getElementById('cash-screen');
 
   if (!session) {
     const left = history[0]?.left_cash_lyd ?? null;
     const leftNote = left === null ? '' : `<div class="subtle">تُرك في الدرج عند آخر إقفال ${moneyText(toCents(left))}. عدّ الموجود واكتبه.</div>`;
     screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot closed"></span><span>الصندوق مغلق</span></div>${may['cash.open'] ? '<div data-form><div class="field"><label for="cash-opening-amount">النقد الموجود في الدرج الآن (د.ل)</label><input id="cash-opening-amount" inputmode="decimal" dir="ltr" placeholder="0"></div>' + leftNote + '<button class="primary-btn" id="cash-open-save">فتح الصندوق</button></div>' : '<div class="hint">لا تملك صلاحية فتح الصندوق.</div>'}</section><section class="card pos-panel">${history10}</section>`;
+    bindSales();
     const open = document.getElementById('cash-open-save');
     if (open) open.onclick = () => {
       const opening = readCents('cash-opening-amount');
@@ -801,8 +803,9 @@ function drawCash() {
 
   const activeCategories = categories.filter(row => row.active);
   const categoryName = id => categories.find(row => row.id === id)?.name || 'بلا تصنيف';
-  screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot"></span><span>الصندوق مفتوح منذ ${timeText(session.opened_at)} · فتحه ${escapeLiveText(staffName(staff, session.opened_by))}</span></div><div class="cash-totals">${tile('رصيد الافتتاح', cents('opening_cash'))}${tile('مقبوض نقدًا', cents('cash_in'))}${tile('مقبوض بالبطاقة', cents('card_in'))}${tile('حوالات بنكية', cents('bank_in'))}${[['cash_deposits', 'إيداعات عملاء نقدًا'], ['card_deposits', 'إيداعات عملاء بالبطاقة'], ['bank_deposits', 'إيداعات عملاء بحوالة'], ['cash_deposits_out', 'أُرجع من الأرصدة نقدًا'], ['card_deposits_out', 'أُرجع من الأرصدة بالبطاقة'], ['bank_deposits_out', 'أُرجع من الأرصدة بحوالة']].map(([key, label]) => cents(key) ? tile(label, cents(key)) : '').join('')}</div><div class="cash-totals three">${tile('مصاريف نقدية', cents('cash_expenses'))}${tile('مردود للزبائن نقدًا', cents('cash_refunds'))}${cents('transfers_in') ? tile('مقبوض من محلات أخرى', cents('transfers_in')) : ''}${cents('transfers_out') ? tile('مدفوع لمحلات أخرى', cents('transfers_out')) : ''}${tile('النقد المتوقع في الدرج', cents('expected_cash_lyd'))}</div>${may['cash.close'] ? `<div data-form><h3>إقفال الصندوق</h3><div class="field"><label for="cash-counted">النقد المعدود (د.ل)</label><input id="cash-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="card-counted">إجمالي البطاقة من جهاز البطاقات (د.ل)</label><input id="card-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="cash-left">النقد الذي يبقى في الدرج للغد (د.ل)</label><input id="cash-left" inputmode="decimal" dir="ltr"></div><div class="hint" id="cash-close-summary" role="status">عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.</div><button class="primary-btn" id="cash-close-save" disabled>إقفال الصندوق</button></div>` : ''}</section><section class="card pos-panel">${may['expense.create'] ? `<div data-form><h2>تسجيل مصروف</h2><div class="field"><label for="live-expense-category">التصنيف</label><select id="live-expense-category"><option value="">بلا تصنيف</option>${activeCategories.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')}</select></div><div class="field"><label for="live-expense-details">التفاصيل</label><input id="live-expense-details" placeholder="مثال: أجرة نقل بضاعة" maxlength="300"></div><div class="field"><label for="live-expense-amount">المبلغ (د.ل)</label><input id="live-expense-amount" inputmode="decimal" dir="ltr"></div><div class="field"><label for="live-expense-method">طريقة الدفع</label><select id="live-expense-method">${paymentOptions()}</select></div><button class="primary-btn" id="live-expense-save">تسجيل المصروف</button></div>` : ''}${may['expense.manage'] ? '<div class="field"><label for="live-category-name">تصنيف جديد</label><div class="sale-amount"><input id="live-category-name" maxlength="80"><button class="secondary-btn" id="live-category-save">إضافة</button></div></div>' : ''}<div class="expense-list"><h3>مصاريف هذه الجلسة</h3>${expenses.map(row => `<div class="expense-row"><span>${escapeLiveText(row.details)}<br><small>${escapeLiveText(categoryName(row.category_id))} · ${PAYMENT_LABELS[row.method]} · ${escapeLiveText(staffName(staff, row.created_by))}</small></span><b>${moneyText(toCents(row.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد مصاريف.</div>'}</div>${history10}</section>`;
+  screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot"></span><span>الصندوق مفتوح منذ ${timeText(session.opened_at)} · فتحه ${escapeLiveText(staffName(staff, session.opened_by))}</span></div><div class="profile-actions" style="margin:10px 0"><button class="primary-btn" data-session-sales="${session.id}">مبيعات هذه الجلسة</button></div><div class="cash-totals">${tile('رصيد الافتتاح', cents('opening_cash'))}${tile('مقبوض نقدًا', cents('cash_in'))}${tile('مقبوض بالبطاقة', cents('card_in'))}${tile('حوالات بنكية', cents('bank_in'))}${[['cash_deposits', 'إيداعات عملاء نقدًا'], ['card_deposits', 'إيداعات عملاء بالبطاقة'], ['bank_deposits', 'إيداعات عملاء بحوالة'], ['cash_deposits_out', 'أُرجع من الأرصدة نقدًا'], ['card_deposits_out', 'أُرجع من الأرصدة بالبطاقة'], ['bank_deposits_out', 'أُرجع من الأرصدة بحوالة']].map(([key, label]) => cents(key) ? tile(label, cents(key)) : '').join('')}</div><div class="cash-totals three">${tile('مصاريف نقدية', cents('cash_expenses'))}${tile('مردود للزبائن نقدًا', cents('cash_refunds'))}${cents('transfers_in') ? tile('مقبوض من محلات أخرى', cents('transfers_in')) : ''}${cents('transfers_out') ? tile('مدفوع لمحلات أخرى', cents('transfers_out')) : ''}${tile('النقد المتوقع في الدرج', cents('expected_cash_lyd'))}</div>${may['cash.close'] ? `<div data-form><h3>إقفال الصندوق</h3><div class="field"><label for="cash-counted">النقد المعدود (د.ل)</label><input id="cash-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="card-counted">إجمالي البطاقة من جهاز البطاقات (د.ل)</label><input id="card-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="cash-left">النقد الذي يبقى في الدرج للغد (د.ل)</label><input id="cash-left" inputmode="decimal" dir="ltr"></div><div class="hint" id="cash-close-summary" role="status">عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.</div><button class="primary-btn" id="cash-close-save" disabled>إقفال الصندوق</button></div>` : ''}</section><section class="card pos-panel">${may['expense.create'] ? `<div data-form><h2>تسجيل مصروف</h2><div class="field"><label for="live-expense-category">التصنيف</label><select id="live-expense-category"><option value="">بلا تصنيف</option>${activeCategories.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')}</select></div><div class="field"><label for="live-expense-details">التفاصيل</label><input id="live-expense-details" placeholder="مثال: أجرة نقل بضاعة" maxlength="300"></div><div class="field"><label for="live-expense-amount">المبلغ (د.ل)</label><input id="live-expense-amount" inputmode="decimal" dir="ltr"></div><div class="field"><label for="live-expense-method">طريقة الدفع</label><select id="live-expense-method">${paymentOptions()}</select></div><button class="primary-btn" id="live-expense-save">تسجيل المصروف</button></div>` : ''}${may['expense.manage'] ? '<div class="field"><label for="live-category-name">تصنيف جديد</label><div class="sale-amount"><input id="live-category-name" maxlength="80"><button class="secondary-btn" id="live-category-save">إضافة</button></div></div>' : ''}<div class="expense-list"><h3>مصاريف هذه الجلسة</h3>${expenses.map(row => `<div class="expense-row"><span>${escapeLiveText(row.details)}<br><small>${escapeLiveText(categoryName(row.category_id))} · ${PAYMENT_LABELS[row.method]} · ${escapeLiveText(staffName(staff, row.created_by))}</small></span><b>${moneyText(toCents(row.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد مصاريف.</div>'}</div>${history10}</section>`;
 
+  bindSales();
   const close = document.getElementById('cash-close-save');
   if (close) {
     const counted = () => ['cash-counted', 'card-counted', 'cash-left'].map(id => document.getElementById(id).value.trim() ? readCents(id) : null);
@@ -844,6 +847,63 @@ function drawCash() {
     await reload();
     showSalesMessage(`أُضيف التصنيف «${name}».`);
   };
+}
+
+// ---- Everything sold in one cash session, together ----
+async function renderSessionSales(shop, session) {
+  const request = ++salesRequest;
+  const page = document.querySelector('.page');
+  page.innerHTML = `<div class="pos-head"><div><h1>مبيعات الجلسة</h1><p>${escapeLiveText(receiptShopName(shop.name))} · من ${timeText(session.opened_at)} ${session.closed_at ? `إلى ${timeText(session.closed_at)}` : 'حتى الآن'}</p></div><div class="profile-actions"><button class="secondary-btn" id="session-back">رجوع إلى الصندوق</button></div></div><div class="report-parts" id="session-sales"><div class="empty-cart">جارٍ التحميل…</div></div>`;
+  document.getElementById('session-back').onclick = () => window.renderLiveCash();
+  window.scrollTo(0, 0);
+  const inSession = query => session.closed_at ? query.lte('approved_at', session.closed_at) : query;
+  let invoices, payments, returns, staff;
+  try {
+    [invoices, payments, returns, staff] = await Promise.all([
+      fetchAllRows(() => db.from('invoices').select('id,invoice_number,created_by,created_at,discount_lyd,total_lyd,customers(name),invoice_lines(variant_id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity,line_total_lyd)').eq('cash_session_id', session.id).eq('state', 'posted').eq('kind', 'sale').order('created_at', { ascending: false }).order('id')),
+      fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,method,amount_lyd').eq('cash_session_id', session.id).order('id')),
+      // A return kept as a balance belongs to no drawer, so returns are found by their time.
+      fetchAllRows(() => inSession(db.from('return_requests').select('id,value_lyd,return_lines(quantity,invoice_lines(variant_id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit))').eq('shop_id', shop.id).eq('state', 'completed').gte('approved_at', session.opened_at)).order('id')),
+      loadStaff()
+    ]);
+  } catch (error) {
+    if (request === salesRequest) document.getElementById('session-sales').innerHTML = `<div class="empty-cart">تعذر تحميل مبيعات الجلسة. ${escapeLiveText(salesErrorText(error))}</div>`;
+    return;
+  }
+  if (request !== salesRequest || !document.getElementById('session-sales')) return;
+
+  const sum = (rows, column) => rows.reduce((total, row) => total + toCents(row[column]), 0);
+  const items = new Map();
+  const item = line => {
+    if (!items.has(line.variant_id)) items.set(line.variant_id, { line, sold: 0, returned: 0, cents: 0 });
+    return items.get(line.variant_id);
+  };
+  for (const line of invoices.flatMap(invoice => invoice.invoice_lines)) { const row = item(line); row.sold += toTenths(line.quantity); row.cents += toCents(line.line_total_lyd); }
+  for (const line of returns.flatMap(row => row.return_lines)) item(line.invoice_lines).returned += toTenths(line.quantity);
+  const people = new Map();
+  for (const invoice of invoices) {
+    const row = people.get(invoice.created_by) || { count: 0, cents: 0 };
+    people.set(invoice.created_by, { count: row.count + 1, cents: row.cents + toCents(invoice.total_lyd) });
+  }
+  const sold = sum(invoices, 'total_lyd');
+  const discount = sum(invoices, 'discount_lyd');
+  const returned = sum(returns, 'value_lyd');
+  const own = new Set(invoices.map(invoice => invoice.id));
+  const paid = payments.filter(row => own.has(row.invoice_id));
+  const collected = sum(payments, 'amount_lyd') - sum(paid, 'amount_lyd');
+  const tile = (label, cents) => `<div class="cash-tile"><small>${label}</small><b>${moneyText(cents)}</b></div>`;
+  const table = (heads, rows) => `<div class="table-wrap"><table><thead><tr>${heads.map(head => `<th>${head}</th>`).join('')}</tr></thead><tbody>${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const quantity = (tenths, unit) => tenths ? `${formatQuantity(tenths, unit)} ${INVENTORY_UNITS[unit]}` : '—';
+  const rows = [...items.values()].sort((a, b) => b.cents - a.cents);
+  document.getElementById('session-sales').innerHTML = `<section class="card pos-panel"><div class="cash-totals">${tile('صافي المبيعات', sold - returned)}<div class="cash-tile"><small>عدد الفواتير</small><b>${invoices.length}</b></div>${tile('الخصم', discount)}${tile('المرتجعات', returned)}</div><h2>كيف دُفعت مبيعات الجلسة</h2>${returned ? '<div class="subtle">قبل طرح المرتجعات.</div>' : ''}<div class="cash-totals">${Object.entries(PAYMENT_LABELS).map(([method, label]) => tile(label, sum(paid.filter(row => row.method === method), 'amount_lyd'))).join('')}${paid.some(row => row.method === 'deposit') ? tile('من أرصدة العملاء', sum(paid.filter(row => row.method === 'deposit'), 'amount_lyd')) : ''}${tile('على الحساب', sold - sum(paid, 'amount_lyd'))}</div>${collected ? `<div class="hint">وحُصّل في هذه الجلسة ${moneyText(collected)} من فواتير أقدم. ليست من مبيعاتها.</div>` : ''}</section>`
+    + (rows.length ? `<section class="card pos-panel"><h2>ما بيع في الجلسة</h2>${table(['الصنف / اللون', 'المباع', 'المرتجع', 'قيمة المباع (د.ل)'], [...rows.map(({ line, sold, returned, cents }) => [lineLabel(line), quantity(sold, line.unit), quantity(returned, line.unit), formatCents(cents)]), ['<b>المجموع قبل الخصم</b>', '', '', `<b>${formatCents(sold + discount)}</b>`]])}</section>` : '<section class="card pos-panel"><div class="subtle">لا توجد مبيعات في هذه الجلسة.</div></section>')
+    + (people.size > 1 ? `<section class="card pos-panel"><h2>مبيعات كل موظف</h2>${table(['الموظف', 'الفواتير', 'المبيعات (د.ل)'], [...people].sort(([, a], [, b]) => b.cents - a.cents).map(([id, row]) => [escapeLiveText(staffName(staff, id)), row.count, formatCents(row.cents)]))}</section>` : '')
+    + (invoices.length ? `<section class="card pos-panel"><details><summary>فواتير هذه الجلسة (${invoices.length})</summary>${invoices.map(invoice => `<div class="expense-row"><span>${escapeLiveText(invoice.invoice_number)} · ${escapeLiveText(invoice.customers?.name || 'بيع مباشر')}<br><small>${timeText(invoice.created_at)} · ${escapeLiveText(staffName(staff, invoice.created_by))}</small></span><span><b>${moneyText(toCents(invoice.total_lyd))}</b> <button class="secondary-btn" data-session-invoice="${invoice.id}">فتح</button></span></div>`).join('')}</details></section>` : '');
+  document.querySelectorAll('[data-session-invoice]').forEach(button => button.onclick = () => {
+    invoiceState.selectedId = button.dataset.sessionInvoice;
+    invoiceState.filter = 'all';
+    openNavPage('الفواتير');
+  });
 }
 
 // ---- Home: today's sales, and what is waiting for someone ----
