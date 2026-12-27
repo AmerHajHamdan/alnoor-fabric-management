@@ -45,3 +45,6 @@
 !/supabase/functions/
 !/supabase/functions/manage-employee/
 !/supabase/functions/manage-employee/index.ts
+!/wrangler.jsonc
+!/.assetsignore
+!/_headers

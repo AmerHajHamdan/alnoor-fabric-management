@@ -1,0 +1,5 @@
+# Serve the web page only, not the SQL files, notes or settings.
+*
+!/index.html
+!/styles.css
+!/*.js

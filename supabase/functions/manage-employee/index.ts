@@ -2,15 +2,14 @@
 // The secret key stays here; every permission check runs in the database as the caller.
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
-const ALLOWED_ORIGIN = 'https://amerhajhamdan.github.io';
-const cors = {
-  'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+// The old address stays until every device has moved to the new one.
+const ALLOWED_ORIGINS = ['https://app.nourtextiles.com', 'https://amerhajhamdan.github.io'];
+const corsFor = (request: Request) => ({
+  'Access-Control-Allow-Origin': ALLOWED_ORIGINS.find(origin => origin === request.headers.get('Origin')) || ALLOWED_ORIGINS[0],
+  'Vary': 'Origin',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
-};
-const reply = (status: number, body: Record<string, unknown>) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
-const refuse = (error: string) => reply(200, { ok: false, error });
+});
 
 const key = (dictionary: string, legacy: string) => {
   const keys = JSON.parse(Deno.env.get(dictionary) || '{}');
@@ -24,6 +23,10 @@ const weakPin = (pin: string) =>
   !/^[0-9]{6,12}$/.test(pin) || /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
 
 Deno.serve(async request => {
+  const cors = corsFor(request);
+  const reply = (status: number, body: Record<string, unknown>) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+  const refuse = (error: string) => reply(200, { ok: false, error });
   if (request.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (request.method !== 'POST') return reply(405, { ok: false, error: 'method' });
   try {

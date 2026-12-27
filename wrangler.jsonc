@@ -1,0 +1,9 @@
+{
+  // The web page only; the data stays in Supabase. Files to serve are listed in .assetsignore.
+  "name": "alnoor-app",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.nourtextiles.com", "custom_domain": true }],
+  "assets": { "directory": "./" }
+}

@@ -105,3 +105,7 @@ Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can
 
 - Receipt printing has not been tried on a real printer yet.
 - The Supabase browser library is pinned to an exact version in `index.html`. Its build declares a global named `supabase`, so app scripts must not declare that name.
+
+## Web page hosting
+
+The page is served by the Cloudflare Worker `alnoor-app` at `https://app.nourtextiles.com`, from the files that `.assetsignore` lets through; `wrangler.jsonc` holds the settings and `_headers` the response headers. `manage-employee` accepts calls only from the addresses in its `ALLOWED_ORIGINS`: deploy the function again after changing them.
