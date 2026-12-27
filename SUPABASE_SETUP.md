@@ -87,6 +87,10 @@ Run `supabase-013-customer-tags.sql` in the SQL Editor after `supabase-012-setup
 
 Run `supabase-014-collection-discount.sql` in the SQL Editor after `supabase-013-customer-tags.sql`, before publishing the scripts. `record_collection` takes an optional discount (needs `sale.discount`); it lowers the invoice total, and only the money received enters the drawer. It is refused on an invoice that has a return.
 
+### Enabling items and quantities from Excel (once per project)
+
+Run `supabase-015-stock-import.sql` in the SQL Editor after `supabase-014-collection-discount.sql`, before publishing the scripts. `import_products` is for management; `import_stock` needs `inventory.adjust` and records all the quantities of a file or none, each through `record_stock_entry`.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.

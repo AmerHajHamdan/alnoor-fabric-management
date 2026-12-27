@@ -50,7 +50,7 @@ async function readWorkbook(bytes) {
       // Long numbers such as phones may be stored as 9.1E8.
       cells[column] = type === 's' ? strings[+value] || '' : type === 'inlineStr' ? textOf(cell) : /^-?[\d.]+E[+-]?\d+$/i.test(value) ? String(Number(value)) : value;
     }
-    return Array.from(cells, value => String(value ?? '').trim());
+    return Object.assign(Array.from(cells, value => String(value ?? '').trim()), { line: Number(row.getAttribute('r')) || undefined });
   });
 }
 
@@ -80,14 +80,30 @@ async function readTable(file) {
     if (text.includes('\ufffd')) text = new TextDecoder('windows-1256').decode(bytes);
     rows = readCsv(text);
   }
+  // Each row remembers its number in the file, which empty rows would otherwise shift.
+  rows.forEach((row, index) => { row.line ??= index + 1; });
   return rows.filter(row => row.some(Boolean));
 }
 
-// Whole hundredths, or null when the text is not an amount. Odoo keeps dinars to three places; this system keeps two.
-function importCents(text) {
+const IMPORT_FILE_ERROR = 'تعذرت قراءة الملف. يجب أن يكون Excel ‏(xlsx) أو CSV، وفي أول سطر منه أسماء الأعمدة.';
+// The first unused column whose heading fits each field.
+function matchColumns(heads, fields) {
+  const map = {};
+  for (const [key, [, pattern]] of Object.entries(fields)) { const found = heads.findIndex((head, index) => pattern.test(head) && !Object.values(map).includes(index)); map[key] = found < 0 ? '' : found; }
+  return map;
+}
+const columnPicker = (fields, map, heads) => `<div class="customer-form import-map">${Object.entries(fields).map(([key, [label]]) => `<div class="field"><label for="import-${key}">${label}</label><select id="import-${key}" data-map="${key}"><option value="">غير موجود في الملف</option>${heads.map((head, index) => `<option value="${index}" ${map[key] === index ? 'selected' : ''}>${escapeLiveText(head || `العمود ${index + 1}`)}</option>`).join('')}</select></div>`).join('')}</div>`;
+
+// A number, or NaN when the text is not clearly one.
+function importNumber(text) {
   const plain = westernDigits(text || '0').replace(/\s|د\.ل\.?|LYD/gi, '').replace(/٬/g, ',') || '0';
   // "1,250.00" is clear. "1,250" may be a thousand or a dinar and a quarter, so it is never guessed.
-  return /^-?(\d+(\.\d+)?|\d{1,3}(,\d{3})+\.\d+)$/.test(plain) ? Math.round(Number(plain.replace(/,/g, '')) * 100) : null;
+  return /^-?(\d+(\.\d+)?|\d{1,3}(,\d{3})+\.\d+)$/.test(plain) ? Number(plain.replace(/,/g, '')) : NaN;
+}
+// Whole hundredths, or null when the text is not an amount. Odoo keeps dinars to three places; this system keeps two.
+function importCents(text) {
+  const value = importNumber(text);
+  return Number.isNaN(value) ? null : Math.round(value * 100);
 }
 
 const tagList = text => [...new Set(text.split(/[,،;\n]/).map(tag => tag.trim()).filter(Boolean))];
@@ -99,6 +115,7 @@ function joinTagRows(rows, map) {
   return joined.map((row, index) => {
     if (index && owner && row.every((cell, column) => !cell || column === map.tags)) { owner[map.tags] += `,${row[map.tags]}`; return null; }
     owner = row;
+    row.line = rows[index].line;
     return row;
   });
 }
@@ -113,7 +130,7 @@ function importRows() {
   const pick = (row, key) => map[key] === '' ? '' : row[map[key]] || '';
   const seen = new Set();
   const result = { ready: [], tags: new Map(), twins: [], noName: 0, wrong: [], inCredit: 0, due: 0, owing: 0 };
-  rows.slice(1).forEach((row, index) => {
+  rows.slice(1).forEach(row => {
     if (!row) return;
     const name = pick(row, 'name');
     if (!name) { result.noName++; return; }
@@ -121,10 +138,10 @@ function importRows() {
     for (const tag of tags.length ? tags : ['']) result.tags.set(tag, (result.tags.get(tag) || 0) + 1);
     if (importState.tag !== null && !(importState.tag ? tags.includes(importState.tag) : !tags.length)) return;
     const [due, purchases] = [importCents(pick(row, 'due')), importCents(pick(row, 'purchases'))];
-    if (due === null || purchases === null || name.length > 200) { result.wrong.push(index + 2); return; }
+    if (due === null || purchases === null || name.length > 200) { result.wrong.push(row.line); return; }
     const [ref, who] = [pick(row, 'ref'), `${name}|${pick(row, 'phone')}`];
     // Without a reference two rows with the same name and phone cannot be told apart, so the person must look.
-    if (!ref && seen.has(who)) { result.twins.push(index + 2); return; }
+    if (!ref && seen.has(who)) { result.twins.push(row.line); return; }
     seen.add(who);
     if (due < 0) result.inCredit++;
     if (due > 0) { result.due += due; result.owing++; }
@@ -149,13 +166,10 @@ window.renderCustomerImport = function () {
     try {
       const rows = await readTable(file);
       if (rows.length < 2) throw new Error('empty');
-      const heads = rows[0];
-      const map = {};
-      for (const [key, [, pattern]] of Object.entries(IMPORT_FIELDS)) { const found = heads.findIndex((head, index) => pattern.test(head) && !Object.values(map).includes(index)); map[key] = found < 0 ? '' : found; }
-      importState = { rows, map, tag: null, marketers: new Map() };
+      importState = { rows, map: matchColumns(rows[0], IMPORT_FIELDS), tag: null, marketers: new Map() };
       drawImport();
     } catch {
-      showSalesMessage('تعذرت قراءة الملف. يجب أن يكون Excel ‏(xlsx) أو CSV، وفي أول سطر منه أسماء الأعمدة.');
+      showSalesMessage(IMPORT_FILE_ERROR);
     }
   };
 };
@@ -168,7 +182,7 @@ function drawImport() {
   const names = [...tags.keys()].filter(Boolean);
   const marketerPart = !names.length ? '' : `<fieldset class="import-tags"><legend>المسوقون</legend><p class="subtle">كل تاغ عليه علامة يُعدّ اسم مسوق: يُضاف إلى قائمة المسوقين وتُربط به معارضه. أزل العلامة عن أي تاغ ليس اسم مسوق.</p><div class="report-product-list">${names.map(tag => `<label><input type="checkbox" data-tag="${escapeLiveText(tag)}" ${isMarketerTag(tag) ? 'checked' : ''}><span>${escapeLiveText(tag)} (${tags.get(tag)})</span></label>`).join('')}</div></fieldset>`;
   const tile = (label, value) => `<div class="cash-tile"><small>${label}</small><b>${value}</b></div>`;
-  box.innerHTML = `<h3>طابق الأعمدة</h3><p class="subtle">تأكد أن كل خانة تشير إلى العمود الصحيح في ملفك.</p><div class="customer-form import-map">${Object.entries(IMPORT_FIELDS).map(([key, [label]]) => `<div class="field"><label for="import-${key}">${label}</label><select id="import-${key}" data-map="${key}"><option value="">غير موجود في الملف</option>${rows[0].map((head, index) => `<option value="${index}" ${map[key] === index ? 'selected' : ''}>${escapeLiveText(head || `العمود ${index + 1}`)}</option>`).join('')}</select></div>`).join('')}</div>
+  box.innerHTML = `<h3>طابق الأعمدة</h3><p class="subtle">تأكد أن كل خانة تشير إلى العمود الصحيح في ملفك.</p>${columnPicker(IMPORT_FIELDS, map, rows[0])}
     ${map.tags !== '' && tags.size > 1 ? `<div class="field"><label for="import-tag">من تريد استيراده إلى هذا المحل؟</label><select id="import-tag"><option value="all">كل من في الملف</option>${[...tags].map(([tag, count]) => `<option value="${tag ? `=${escapeLiveText(tag)}` : ''}" ${importState.tag === tag ? 'selected' : ''}>${tag ? `التاغ: ${escapeLiveText(tag)}` : 'من لا تاغ له'} (${count})</option>`).join('')}</select></div>` : ''}${marketerPart}
     <div class="cash-totals three">${tile('عملاء جاهزون', ready.length)}${tile('عليهم ديون', owing)}${tile('مجموع الديون', moneyText(due))}${names.length ? tile('مرتبطون بمسوق', ready.filter(row => row.marketer).length) : ''}</div>
     <div class="hint">قارن مجموع الديون بالمجموع في النظام السابق قبل الاستيراد.${noName ? ` سُيتجاوز ${noName} صف بلا اسم.` : ''}${inCredit ? ` ${inCredit} من العملاء لهم مال عند المحل، وسيُكتب ذلك في ملاحظاتهم دون دين.` : ''}${map.due === '' ? ' لم تحدد عمود المستحق، فسيدخل العملاء بلا ديون.' : ''}</div>

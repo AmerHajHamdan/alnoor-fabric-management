@@ -91,7 +91,7 @@ window.renderInventory = async function () {
   const request = ++inventoryRequest;
   const companyId = window.AlnoorLiveContext.companyId;
   document.body.classList.remove('pos-workspace');
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>المخزون والأصناف</h1><p>الأصناف وصورها وألوانها وكمياتها</p></div><div class="profile-actions">${isManagement() ? '<button class="primary-btn" id="inventory-add" disabled>إضافة صنف</button>' : ''}</div></div><div class="hint">البيع والمرتجعات والتحويلات تغيّر هذه الكميات تلقائيًا.</div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>الأصناف</h2><span class="subtle" id="inventory-count">جارٍ التحميل…</span></div></div><div class="field"><label for="inventory-search">بحث بالكود أو الاسم أو اللون</label><input id="inventory-search"></div><div class="customer-list" id="inventory-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="inventory-title">تفاصيل الصنف</h2></div><div class="hint" id="inventory-message" role="status" hidden></div><div id="inventory-panel" class="subtle">اختر صنفًا لعرض ألوانه وكمياته.</div></section></div>`;
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>المخزون والأصناف</h1><p>الأصناف وصورها وألوانها وكمياتها</p></div><div class="profile-actions">${isManagement() ? '<button class="primary-btn" id="inventory-add" disabled>إضافة صنف</button>' : ''}<button class="secondary-btn" id="inventory-import" hidden>استيراد من Excel</button></div></div><div class="hint">البيع والمرتجعات والتحويلات تغيّر هذه الكميات تلقائيًا.</div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>الأصناف</h2><span class="subtle" id="inventory-count">جارٍ التحميل…</span></div></div><div class="field"><label for="inventory-search">بحث بالكود أو الاسم أو اللون</label><input id="inventory-search"></div><div class="customer-list" id="inventory-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="inventory-title">تفاصيل الصنف</h2></div><div class="hint" id="inventory-message" role="status" hidden></div><div id="inventory-panel" class="subtle">اختر صنفًا لعرض ألوانه وكمياته.</div></section></div>`;
   try {
     const shops = window.AlnoorDemo.shops.filter(shop => shop.active);
     const [products, variants, stock, costs, adjustable] = await Promise.all([
@@ -111,6 +111,9 @@ window.renderInventory = async function () {
     return;
   }
   document.getElementById('inventory-search').oninput = drawInventoryList;
+  const bulk = document.getElementById('inventory-import');
+  bulk.hidden = !isManagement() && !inventoryState.adjustable.size;
+  bulk.onclick = () => window.renderStockImport();
   const add = document.getElementById('inventory-add');
   if (add) { add.disabled = false; add.onclick = () => showProductForm(); }
   drawInventoryPanel();

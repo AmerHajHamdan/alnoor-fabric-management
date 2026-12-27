@@ -167,3 +167,4 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .import-map{grid-template-columns:repeat(3,minmax(0,1fr))}#import-screen ol{margin:0 0 10px}#shop-list h3{margin:6px 0 0}
 @media(max-width:800px){.import-map{grid-template-columns:minmax(0,1fr)}}
 .import-tags{border:1px solid #ddd0c4;border-radius:12px;padding:4px 14px 14px;margin:14px 0}.import-tags legend{font-weight:600;padding:0 6px}.import-tags label{min-height:44px;font-size:16px}
+.import-problems{margin:8px 0;padding-inline-start:20px}.import-skip{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}.import-skip input{width:22px;height:22px}#import-screen>*+*{margin-top:12px}

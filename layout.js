@@ -88,7 +88,7 @@ function drawMenu() {
 const showDetail = open => { document.body.classList.toggle('detail-open', open); window.scrollTo(0, 0); };
 document.querySelector('.page').addEventListener('click', event => {
   // These open another screen, which starts at its list.
-  if (event.target.closest('#customers-marketers,#customers-import,#marketers-back,#import-back')) showDetail(false);
+  if (event.target.closest('#customers-marketers,#customers-import,#inventory-import,#marketers-back,#import-back')) showDetail(false);
   else if (event.target.closest('.customer-row,.invoice-row,.pos-head button')) showDetail(true);
 });
 document.getElementById('list-back').onclick = () => showDetail(false);
