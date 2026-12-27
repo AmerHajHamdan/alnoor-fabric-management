@@ -1,14 +1,14 @@
 // ---- Change log and a copy of the data (live, management) ----
 const LOG_KINDS = {
   prices: ['الأصناف والأسعار', ['products.insert', 'products.update', 'product_variants.insert', 'product_variants.update', 'product_costs.update']],
-  customers: ['العملاء والمسوقون', ['customers.update', 'customers.opening_balance', 'customers.import', 'marketers.update']],
+  customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'marketers.update']],
   employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset']],
   shops: ['المحلات والمخازن', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update']],
   backup: ['نسخ البيانات', ['backup.download']]
 };
 const LOG_TITLES = {
   'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
-  'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق',
+  'customers.insert': 'أُضيف عميل من نقطة البيع', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق',
   'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف',
   'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات'
 };
@@ -41,6 +41,7 @@ function logEntries(rows) {
     const changes = row.event_type.endsWith('.update') || row.event_type === 'customers.opening_balance'
       ? Object.keys(LOG_FIELDS).filter(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)).map(key => `${LOG_FIELDS[key]}: ${logValue(key, before[key])} ← ${logValue(key, after[key])}`)
       : row.event_type === 'customers.import' ? [`جدد: ${after.added}، موجودون: ${after.skipped}، ديون: ${moneyText(toCents(after.owed || 0))}`]
+      : row.event_type === 'customers.insert' ? [names.get(after.shop_id), after.phone && `الهاتف: ${after.phone}`].filter(Boolean)
       : row.event_type === 'shop_memberships.insert' ? [`${names.get(after.shop_id) || 'محل'}، ${logValue('role', after.role)}`]
       : row.event_type === 'product_variants.insert' ? [`سعر البيع: ${moneyText(toCents(after.price_lyd))}`] : [];
     const color = row.event_type.startsWith('product_variants');

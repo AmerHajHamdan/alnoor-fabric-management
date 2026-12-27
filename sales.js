@@ -18,6 +18,8 @@ const SALES_ERRORS = {
   'customer not in shop': 'العميل غير متاح في هذا المحل.',
   'customer required': 'اختر العميل لتسجيل المتبقي على حسابه.',
   'payment exceeds balance': 'المبلغ أكبر من المتبقي على الفاتورة.',
+  'invalid customer': 'أدخل اسم العميل، وراجع طول الاسم والهاتف.',
+  'phone already used': 'هذا الهاتف مسجل لعميل آخر في المحل. ابحث عنه بالرقم.',
   'deposit too low': 'المبلغ أكبر من رصيد العميل الآن. راجع الرصيد ثم حاول مرة أخرى.',
   'expense details required': 'اكتب تفاصيل المصروف.',
   'invalid category': 'هذا التصنيف لم يعد متاحًا.',
@@ -166,7 +168,7 @@ window.renderLivePOS = async function (message = '', done = null) {
       fetchAllRows(() => db.from('products').select('id,code,name,image_path').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
-      fetchAllRows(() => db.from('customers').select('id,name,phone,archived_at').eq('shop_id', shop.id).order('name').order('id')),
+      fetchAllRows(() => db.from('customers').select('id,name,phone,area,archived_at').eq('shop_id', shop.id).order('name').order('id')),
       loadOpenSession(shop.id),
       mayInShop(shop.id, 'pos.sell'),
       mayInShop(shop.id, 'sale.discount'),
@@ -306,7 +308,7 @@ function drawSaleCart() {
   }).join('');
   const total = '<div class="sale-sum"><span>المطلوب</span><strong><span class="sale-total"></span> <small>د.ل</small></strong></div>';
   const discountOpen = saleData.mayDiscount && (saleCart.amounts.discount || saleCart.showDiscount);
-  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div>${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<button class="sale-main" id="sale-go">الدفع</button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-field"><label for="sale-customer">العميل</label><select id="sale-customer"><option value="">بيع مباشر، بلا اسم</option>${saleData.customers.map(customer => `<option value="${customer.id}" ${customer.id === saleCart.customerId ? 'selected' : ''}>${escapeLiveText(customer.name)}${customer.phone ? ` · ${escapeLiveText(customer.phone)}` : ''}</option>`).join('')}</select></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}<div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
+  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div>${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<button class="sale-main" id="sale-go">الدفع</button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}<div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
   const change = values => { Object.assign(saleCart, values); drawSaleCart(); };
   panel.querySelectorAll('[data-back]').forEach(button => button.onclick = () => setSaleStep('items'));
   panel.querySelectorAll('[data-method]').forEach(button => button.onclick = () => {
@@ -339,7 +341,7 @@ function drawSaleCart() {
   });
   panel.querySelectorAll('[data-remove]').forEach(button => button.onclick = () => { saleCart.items = saleCart.items.filter(row => row.id !== button.dataset.remove); if (!saleCart.items.length) setSaleStep('items'); drawSaleCart(); });
   document.getElementById('sale-clear')?.addEventListener('click', () => { saleCart = emptySaleCart(saleData.shop.id); showSalesMessage(); setSaleStep('items'); drawSaleCart(); });
-  document.getElementById('sale-customer').onchange = event => { saleCart.customerId = event.target.value; dropUnusableDeposit(); drawSaleCart(); document.getElementById('sale-customer').focus(); };
+  drawSaleCustomer();
   bar.innerHTML = `<span>الفاتورة والدفع${saleCart.items.length ? ` · ${saleCountText(saleCart.items.length)}` : ''}</span><span class="sale-total"></span>`;
   document.getElementById('sale-go').onclick = bar.onclick = () => { setSaleStep('pay'); updateSaleBalance(); };
   document.getElementById('sale-save').onclick = saveSale;
@@ -390,6 +392,80 @@ function updateSaleBalance() {
   document.getElementById('sale-go').disabled = !ready;
   // On a phone the quantities are corrected behind this button, so it stays open even when one is too large.
   document.getElementById('sale-bar').hidden = !saleCart.items.length;
+}
+
+// ---- The customer of the sale: found by name or phone, or added on the spot ----
+const searchText = text => westernDigits(text || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+// Without the country code or a leading zero, so one number written two ways is found either way.
+const phoneDigits = text => westernDigits(text || '').replace(/\D/g, '').replace(/^(00)?218/, '').replace(/^0+/, '');
+const looksLikePhone = text => /^[\d\s+()-]{3,}$/.test(westernDigits(text));
+
+function findSaleCustomers(text) {
+  const words = searchText(text).split(' ').filter(Boolean);
+  const digits = looksLikePhone(text) ? phoneDigits(text) : '';
+  return saleData.customers.filter(customer => {
+    const name = searchText(`${customer.name} ${customer.area || ''}`);
+    return (digits && phoneDigits(customer.phone).includes(digits)) || words.every(word => name.includes(word));
+  });
+}
+
+function drawSaleCustomer() {
+  const box = document.getElementById('sale-customer');
+  const choose = id => { saleCart.customerId = id; dropUnusableDeposit(); drawSaleCart(); };
+  if (saleCart.customerId) {
+    const customer = saleData.customers.find(row => row.id === saleCart.customerId);
+    box.innerHTML = `<span>العميل</span><div class="sale-chosen"><div><b>${escapeLiveText(customer?.name || 'العميل')}</b>${customer?.phone ? `<small dir="ltr">${escapeLiveText(customer.phone)}</small>` : ''}</div><button class="sale-plain" id="sale-customer-clear">تغيير</button></div>`;
+    document.getElementById('sale-customer-clear').onclick = () => { choose(''); document.getElementById('sale-customer-search').focus(); };
+    return;
+  }
+  box.innerHTML = '<label for="sale-customer-search">العميل (اختياري)</label><input id="sale-customer-search" autocomplete="off" placeholder="ابحث بالاسم أو الهاتف"><div class="sale-found" id="sale-customer-found"></div>';
+  const search = document.getElementById('sale-customer-search');
+  const list = document.getElementById('sale-customer-found');
+  const draw = () => {
+    const text = search.value.trim();
+    const found = text ? findSaleCustomers(text) : [];
+    list.innerHTML = `${found.slice(0, 6).map(customer => `<button data-customer="${customer.id}"><b>${escapeLiveText(customer.name)}</b><small>${[customer.phone && `<bdi>${escapeLiveText(customer.phone)}</bdi>`, customer.area && escapeLiveText(customer.area), saleData.deposits.has(customer.id) && `له رصيد ${moneyText(saleData.deposits.get(customer.id))}`].filter(Boolean).join(' · ')}</small></button>`).join('')}${found.length > 6 ? `<p class="sale-note">و${found.length - 6} غيرهم. اكتب أكثر من الاسم أو الهاتف.</p>` : ''}${text && !found.length ? '<p class="sale-note">لا يوجد عميل بهذا الاسم أو الهاتف.</p>' : ''}${saleData.maySell ? '<button class="sale-link" id="sale-customer-new">+ عميل جديد</button>' : ''}`;
+    list.querySelectorAll('[data-customer]').forEach(button => button.onclick = () => choose(button.dataset.customer));
+    document.getElementById('sale-customer-new')?.addEventListener('click', () => showNewSaleCustomer(text, choose));
+    return found;
+  };
+  search.oninput = draw;
+  search.onkeydown = event => {
+    if (event.key !== 'Enter') return;
+    const found = draw();
+    if (found.length === 1) choose(found[0].id);
+  };
+  draw();
+}
+
+function showNewSaleCustomer(text, choose) {
+  const box = document.getElementById('sale-customer');
+  const phone = looksLikePhone(text);
+  const id = crypto.randomUUID();
+  box.innerHTML = `<div class="sale-new"><b>عميل جديد</b><label for="new-customer-name">الاسم</label><input id="new-customer-name" maxlength="120" autocomplete="off" value="${phone ? '' : escapeLiveText(text)}"><label for="new-customer-phone">الهاتف (اختياري)</label><input id="new-customer-phone" type="tel" dir="ltr" maxlength="30" autocomplete="off" value="${phone ? escapeLiveText(westernDigits(text)) : ''}"><label for="new-customer-area">المنطقة (اختياري)</label><input id="new-customer-area" maxlength="120" autocomplete="off"><p class="sale-note" id="new-customer-problem" role="status" hidden></p><div class="sale-new-actions"><button class="sale-plain strong" id="new-customer-save">حفظ واختيار</button><button class="sale-plain" id="new-customer-cancel">إلغاء</button></div></div>`;
+  const value = field => document.getElementById(`new-customer-${field}`).value.trim();
+  const save = document.getElementById('new-customer-save');
+  const problem = message => { const note = document.getElementById('new-customer-problem'); note.textContent = message; note.hidden = !message; };
+  document.getElementById('new-customer-cancel').onclick = () => drawSaleCustomer();
+  save.onclick = async () => {
+    const customer = { id, name: value('name').replace(/\s+/g, ' '), phone: value('phone') || null, area: value('area') || null };
+    if (!customer.name) { problem('اكتب اسم العميل.'); return document.getElementById('new-customer-name').focus(); }
+    save.disabled = true;
+    problem('');
+    try {
+      // Pressing again after a lost answer sends the same id, so the customer is added once.
+      await callSales('create_sale_customer', { p_shop_id: saleData.shop.id, p_customer_id: id, p_name: customer.name, p_phone: customer.phone, p_area: customer.area });
+    } catch (error) {
+      if (!save.isConnected) return;
+      save.disabled = false;
+      return problem(salesErrorText(error));
+    }
+    if (!save.isConnected) return;
+    saleData.customers = [...saleData.customers, customer].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    choose(id);
+  };
+  box.onkeydown = event => { if (event.key === 'Enter' && event.target.matches('input')) save.click(); };
+  document.getElementById(phone || !text ? 'new-customer-name' : 'new-customer-phone').focus();
 }
 
 async function saveSale() {

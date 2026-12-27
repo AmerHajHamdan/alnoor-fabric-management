@@ -43,6 +43,7 @@
 !/supabase-016-launch.sql
 !/supabase-017-customer-deposits.sql
 !/supabase-018-open-session-for-all.sql
+!/supabase-019-customer-at-sale.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/

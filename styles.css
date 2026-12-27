@@ -128,6 +128,9 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .sale-sum{display:flex;justify-content:space-between;align-items:baseline;font-size:18px;font-weight:500}.sale-sum strong{font-size:36px;line-height:1.2}
 .sale-end{margin-top:auto;display:grid;gap:12px}
 .sale-field{display:grid;gap:5px;font-weight:500}
+.sale-chosen{display:flex;justify-content:space-between;align-items:center;gap:10px;border:2px solid #612742;border-radius:12px;padding:8px 14px}.sale-chosen>div,.sale-found button[data-customer]{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}.sale-chosen small,.sale-found small{color:#5f5057;font-size:15px;font-weight:400}.sale-chosen small{text-align:right}
+.sale-found{display:grid;gap:6px}.sale-found button[data-customer]{border:1px solid #cdbfb4;border-radius:10px;background:#fff;color:#2f1c25;min-height:52px;padding:8px 14px;text-align:start;font-size:16px}.sale-found p{margin:0}
+.sale-new{display:grid;gap:6px;border:1px solid #cdbfb4;border-radius:12px;padding:12px}.sale-new p{margin:0;color:#9a3f45}.sale-new-actions{display:flex;gap:8px;margin-top:4px}.sale-new-actions button{flex:1}.sale-plain.strong{background:#612742;border-color:#612742;color:#fff}
 .sale-methods{display:grid;grid-template-columns:1fr 1fr;gap:10px}.sale-methods>button{border:2px solid #cdbfb4;border-radius:12px;background:#fff;color:#2f1c25;min-height:62px;font-size:18px;font-weight:600}.sale-methods>button[aria-pressed=true]{background:#612742;border-color:#612742;color:#fff}
 .sale-hint{background:#f3e7da;border-radius:10px;padding:10px 14px;font-weight:500}.sale-hint:empty{display:none}
 .sale-done svg{margin-top:20px}.sale-empty{padding:34px 0;text-align:center;color:#5f5057}

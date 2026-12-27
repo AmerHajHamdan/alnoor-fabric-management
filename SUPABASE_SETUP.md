@@ -103,6 +103,10 @@ Run `supabase-017-customer-deposits.sql` in the SQL Editor after `supabase-016-l
 
 Run `supabase-018-open-session-for-all.sql` in the SQL Editor after `supabase-017-customer-deposits.sql`, before publishing the scripts. Everyone who works in a shop uses its open cash session without being added to it. Their own permissions still decide what they may do.
 
+### New customer while selling (once per project)
+
+Run `supabase-019-customer-at-sale.sql` in the SQL Editor after `supabase-018-open-session-for-all.sql`, before publishing the scripts. `create_sale_customer` lets whoever may sell add a customer (name, phone, area) to that shop, and refuses a phone already used there. Changing customers still needs `customer.manage`.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
