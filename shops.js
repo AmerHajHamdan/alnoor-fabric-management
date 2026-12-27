@@ -51,10 +51,32 @@ function drawShops() {
   const choices = warehouses.filter(entry => entry.active || entry.id === item.warehouse_id);
   panel.innerHTML = `<div data-form><h2>${item.id ? escapeLiveText(item.name) : isShop ? 'محل جديد' : 'مخزن جديد'}</h2><div class="customer-form">${inventoryField('shop-name', 'الاسم', item.name, 'maxlength="80"')}${inventoryField('shop-city', 'المدينة', item.city || '', 'maxlength="80"')}${isShop ? `<div class="field"><label for="shop-warehouse">يبيع من مخزن</label><select id="shop-warehouse"><option value="">اختر المخزن</option>${choices.map(entry => `<option value="${entry.id}" ${entry.id === item.warehouse_id ? 'selected' : ''}>${escapeLiveText(entry.name)}</option>`).join('')}</select></div>${inventoryField('shop-prefix', 'رمز الفواتير', item.invoice_prefix || '', 'dir="ltr" maxlength="6" autocapitalize="characters" placeholder="TR"')}` : ''}${activeField(item.active)}</div>${isShop ? `<p class="subtle">الرمز يظهر في أول رقم الفاتورة، مثل TR-0001.${item.id ? ' تغيير المخزن لا ينقل البضاعة؛ انقلها بتحويل.' : ''}</p>` : ''}<button class="primary-btn" id="shop-save">حفظ</button></div>`;
   const save = document.getElementById('shop-save');
-  save.onclick = () => {
+  save.onclick = async () => {
     const common = { p_id: item.id || null, p_name: fieldText('shop-name'), p_city: fieldText('shop-city'), p_active: document.getElementById('item-active').value === 'true' };
     if (!common.p_name || (isShop && (!common.p_city || !document.getElementById('shop-warehouse').value))) return showSalesMessage(isShop ? 'أكمل الاسم والمدينة والمخزن.' : 'اكتب اسم المخزن.');
     const values = isShop ? { ...common, p_warehouse_id: document.getElementById('shop-warehouse').value, p_prefix: fieldText('shop-prefix') } : common;
+    if (isShop && item.id && item.active && !common.p_active && !save.dataset.sure) {
+      // Nothing is lost, but debts and money of a stopped shop leave the daily screens.
+      const request = salesRequest;
+      save.disabled = true;
+      let left;
+      try {
+        const today = await callSales('business_today', {});
+        const [report, treasury] = await Promise.all([callSales('sales_report', { p_shop_ids: [item.id], p_from: today, p_to: today }), callSales('treasury_balance', { p_shop_id: item.id })]);
+        left = [['ديون على العملاء', toCents(report.owed)], ['مال في الخزينة', toCents(treasury.cash) + toCents(treasury.bank)]].filter(([, cents]) => cents > 0);
+      } catch (error) {
+        if (request === salesRequest && save.isConnected) { save.disabled = false; showSalesMessage(salesErrorText(error)); }
+        return;
+      }
+      if (request !== salesRequest || !save.isConnected) return;
+      save.disabled = false;
+      if (left.length) {
+        save.dataset.sure = '1';
+        save.textContent = 'إيقاف المحل رغم ذلك';
+        document.getElementById('item-active').addEventListener('change', () => { delete save.dataset.sure; save.textContent = 'حفظ'; showSalesMessage(); }, { once: true });
+        return showSalesMessage(`ما زال لهذا المحل ${left.map(([label, cents]) => `${label}: ${moneyText(cents)}`).join('، و')}. لن يُحذف شيء، لكنه لن يظهر في شاشات العمل اليومي ما دام المحل موقوفًا. الأفضل أن تنهيه أولًا.`);
+      }
+    }
     sendSalesForm(save, isShop ? 'save_shop' : 'save_warehouse', values, async () => {
       // Every other screen reads its shops from here.
       await loadCompanyData({ id: window.AlnoorLiveContext.userId, email: window.AlnoorLiveContext.name });

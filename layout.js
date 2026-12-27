@@ -21,7 +21,9 @@ const MENU_PAGES = [
   { page: 'الموظفون والرواتب', name: 'الموظفون', about: 'الحسابات والصلاحيات', group: 'الموظفون', needs: ['users.manage'] },
   { page: 'الرواتب', about: 'الراتب والسلف والدفعات', group: 'الموظفون', needs: ['payroll.view'] },
   { page: 'الإيصالات والطباعة', about: 'بيانات الإيصال وعنوان الطابعة', group: 'الإعدادات', needs: ['shop.settings'] },
-  { page: 'الفروع والمخازن', name: 'المحلات والمخازن', about: 'محلات الشركة ومخازنها', group: 'الإعدادات', needs: ['users.manage'] }
+  { page: 'الفروع والمخازن', name: 'المحلات والمخازن', about: 'محلات الشركة ومخازنها', group: 'الإعدادات', needs: ['users.manage'] },
+  { page: 'سجل التغييرات', about: 'من غيّر الأسعار والصلاحيات ومتى', group: 'الإعدادات', needs: ['users.manage'] },
+  { page: 'نسخة من البيانات', about: 'تنزيل كل البيانات في ملف Excel', group: 'الإعدادات', needs: ['users.manage'] }
 ];
 const MENU_MORE = 'M4 6h16M4 12h16M4 18h16';
 let menuCan = () => true;

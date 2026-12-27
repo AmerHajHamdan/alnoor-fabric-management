@@ -56,8 +56,9 @@ function makeWorkbook(sheets) {
   const safe = text => escapeLiveText(String(text)).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const letters = column => (column > 25 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + column % 26);
   const cell = (value, column, line) => {
-    const at = `r="${String.fromCharCode(65 + column)}${line}"`;
+    const at = `r="${letters(column)}${line}"`;
     if (value === '' || value === null) return '';
     return typeof value === 'number' ? `<c ${at}><v>${value}</v></c>` : `<c ${at} s="${line === 1 ? 1 : 2}" t="inlineStr"><is><t xml:space="preserve">${safe(value)}</t></is></c>`;
   };
