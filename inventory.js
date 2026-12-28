@@ -8,7 +8,7 @@ const INVENTORY_ERRORS = {
   'shop is not active': 'المحل موقوف.'
 };
 const INVENTORY_COST_ERROR = 'اكتب سعر شراء صحيحًا أكبر من صفر.';
-let inventoryState = { products: [], costs: new Map(), variants: [], stock: new Map(), adjustable: new Set(), productId: null, variantId: null };
+let inventoryState = { products: [], categories: [], category: '', editing: null, costs: new Map(), variants: [], stock: new Map(), adjustable: new Set(), productId: null, variantId: null };
 let inventoryRequest = 0;
 
 const isManagement = () => window.AlnoorLiveContext.role === 'executive';
@@ -92,19 +92,20 @@ window.renderInventory = async function () {
   const request = ++inventoryRequest;
   const companyId = window.AlnoorLiveContext.companyId;
   document.body.classList.remove('pos-workspace');
-  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>المخزون والأصناف</h1><p>الأصناف وصورها وألوانها وكمياتها</p></div><div class="profile-actions">${isManagement() ? '<button class="primary-btn" id="inventory-add" disabled>إضافة صنف</button>' : ''}<button class="secondary-btn" id="inventory-import" hidden>استيراد من Excel</button></div></div><div class="hint">البيع والمرتجعات والتحويلات تغيّر هذه الكميات تلقائيًا.</div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>الأصناف</h2><span class="subtle" id="inventory-count">جارٍ التحميل…</span></div></div><div class="field"><label for="inventory-search">بحث بالكود أو الاسم أو اللون</label><input id="inventory-search"></div><div class="customer-list" id="inventory-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="inventory-title">تفاصيل الصنف</h2></div><div class="hint" id="inventory-message" role="status" hidden></div><div id="inventory-panel" class="subtle">اختر صنفًا لعرض ألوانه وكمياته.</div></section></div>`;
+  document.querySelector('.page').innerHTML = `<div class="pos-head"><div><h1>المخزون والأصناف</h1><p>الأصناف وصورها وألوانها وكمياتها</p></div><div class="profile-actions">${isManagement() ? '<button class="primary-btn" id="inventory-add" disabled>إضافة صنف</button><button class="secondary-btn" id="inventory-categories" disabled>التصنيفات</button>' : ''}<button class="secondary-btn" id="inventory-import" hidden>استيراد من Excel</button></div></div><div class="hint">البيع والمرتجعات والتحويلات تغيّر هذه الكميات تلقائيًا.</div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>الأصناف</h2><span class="subtle" id="inventory-count">جارٍ التحميل…</span></div></div><div class="field"><label for="inventory-search">بحث بالكود أو الاسم أو اللون</label><input id="inventory-search"></div><div class="category-chips" id="inventory-chips"></div><div class="customer-list" id="inventory-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="inventory-title">تفاصيل الصنف</h2></div><div class="hint" id="inventory-message" role="status" hidden></div><div id="inventory-panel" class="subtle">اختر صنفًا لعرض ألوانه وكمياته.</div></section></div>`;
   try {
     const shops = window.AlnoorDemo.shops.filter(shop => shop.active);
-    const [products, variants, stock, costs, adjustable] = await Promise.all([
-      fetchAllRows(() => db.from('products').select('id,code,name,active,image_path').eq('company_id', companyId).order('code').order('id')),
+    const [products, variants, stock, costs, adjustable, categories] = await Promise.all([
+      fetchAllRows(() => db.from('products').select('id,code,name,active,image_path,category_id').eq('company_id', companyId).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').order('color_code').order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
       menuCan('profit.view') ? fetchAllRows(() => db.from('product_costs').select('product_id,cost_lyd').order('product_id')) : [],
-      shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'inventory.adjust' })
+      shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'inventory.adjust' }),
+      loadCategories()
     ]);
     if (request !== inventoryRequest || !document.getElementById('inventory-list')) return;
     variants.sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
-    Object.assign(inventoryState, { products, variants, adjustable, costs: new Map(costs.map(row => [row.product_id, toCents(row.cost_lyd)])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])) });
+    Object.assign(inventoryState, { products, variants, adjustable, categories, costs: new Map(costs.map(row => [row.product_id, toCents(row.cost_lyd)])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])) });
   } catch (error) {
     if (request !== inventoryRequest || !document.getElementById('inventory-list')) return;
     document.getElementById('inventory-count').textContent = 'تعذر تحميل المخزون.';
@@ -117,6 +118,8 @@ window.renderInventory = async function () {
   bulk.onclick = () => window.renderStockImport();
   const add = document.getElementById('inventory-add');
   if (add) { add.disabled = false; add.onclick = () => showProductForm(); }
+  const manage = document.getElementById('inventory-categories');
+  if (manage) { manage.disabled = false; manage.onclick = () => { Object.assign(inventoryState, { editing: '', productId: null, variantId: null }); drawInventoryPanel(); }; }
   drawInventoryPanel();
 };
 
@@ -128,6 +131,7 @@ document.getElementById('branch').addEventListener('change', () => {
 });
 
 function drawInventoryPanel() {
+  if (inventoryState.editing !== null) return drawCategories();
   const variant = inventoryState.variants.find(row => row.id === inventoryState.variantId);
   const product = inventoryState.products.find(row => row.id === inventoryState.productId);
   if (product && variant) return drawColor(product, variant);
@@ -138,17 +142,19 @@ function drawInventoryPanel() {
 function drawInventoryList() {
   const warehouse = branchWarehouse();
   const query = document.getElementById('inventory-search').value.trim().toLowerCase();
-  const rows = inventoryState.products.filter(product => `${product.code} ${product.name} ${colorsOf(product.id).map(color => `${color.color_code} ${color.color_name}`).join(' ')}`.toLowerCase().includes(query));
+  const inCategory = drawCategoryChips('inventory-chips', inventoryState, inventoryState.products, drawInventoryList);
+  // Typed words look in every category, so an item is never missed because of the chosen one.
+  const rows = inventoryState.products.filter(product => (query || inCategory(product)) && `${product.code} ${product.name} ${colorsOf(product.id).map(color => `${color.color_code} ${color.color_name}`).join(' ')}`.toLowerCase().includes(query));
   document.getElementById('inventory-count').textContent = `العدد: ${rows.length} · ${warehouse ? window.AlnoorDemo.warehouses.find(row => row.id === warehouse)?.name || '' : 'إجمالي كل المخازن'}`;
   const list = document.getElementById('inventory-list');
   list.innerHTML = rows.map(product => {
     const colors = colorsOf(product.id);
     const unit = colors[0]?.unit || 'meter';
     const total = colors.reduce((sum, color) => sum + (warehouse ? stockOf(warehouse, color.id) : window.AlnoorDemo.warehouses.reduce((all, row) => all + stockOf(row.id, color.id), 0)), 0);
-    return `<button class="customer-row ${product.id === inventoryState.productId ? 'selected' : ''}" data-product="${product.id}">${productPicture(product)}<span class="customer-row-info"><b>${escapeLiveText(product.code)} - ${escapeLiveText(product.name)}</b><small>عدد الألوان: ${colors.length}${product.active ? '' : ' · موقوف'}</small></span><span class="customer-due">${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</span></button>`;
+    return `<button class="customer-row ${product.id === inventoryState.productId ? 'selected' : ''}" data-product="${product.id}">${productPicture(product)}<span class="customer-row-info"><b>${escapeLiveText(product.code)} - ${escapeLiveText(product.name)}</b><small>${product.category_id ? `${escapeLiveText(categoryName(product.category_id))} · ` : ''}عدد الألوان: ${colors.length}${product.active ? '' : ' · موقوف'}</small></span><span class="customer-due">${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</span></button>`;
   }).join('') || `<div class="empty-cart">${inventoryState.products.length ? 'لا توجد نتائج.' : 'لا توجد أصناف بعد.'}</div>`;
   list.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
-    Object.assign(inventoryState, { productId: button.dataset.product, variantId: null });
+    Object.assign(inventoryState, { productId: button.dataset.product, variantId: null, editing: null });
     drawInventoryPanel();
   });
 }
@@ -268,11 +274,11 @@ async function insertColors(productId, colors) {
 }
 
 function showProductForm(product = null) {
-  if (!product) Object.assign(inventoryState, { productId: null, variantId: null });
-  openInventoryPanel(product ? 'تعديل الصنف' : 'صنف جديد', `<div class="customer-form">${inventoryField('product-code', 'كود الصنف', product?.code, 'placeholder="مثال: 2714"')}${inventoryField('product-name', 'اسم الصنف', product?.name, 'placeholder="مثال: فيرونا"')}${product ? activeField(product.active) : `${colorFields('1', '', '')}${inventoryField('new-cost', 'سعر الشراء (د.ل، اختياري)', '', 'inputmode="decimal"')}`}</div>${product ? '' : '<p class="subtle">لصنف فيه 24 لونًا اكتب من 1 إلى 24. يمكنك بعد الحفظ تغيير اسم كل لون وسعره.</p>'}<div class="profile-actions"><button class="primary-btn" id="product-save">حفظ</button><button class="secondary-btn" id="product-cancel">إلغاء</button></div>`);
+  if (!product) Object.assign(inventoryState, { productId: null, variantId: null, editing: null });
+  openInventoryPanel(product ? 'تعديل الصنف' : 'صنف جديد', `<div class="customer-form">${inventoryField('product-code', 'كود الصنف', product?.code, 'placeholder="مثال: 2714"')}${inventoryField('product-name', 'اسم الصنف', product?.name, 'placeholder="مثال: فيرونا"')}<div class="field"><label for="product-category">التصنيف</label><select id="product-category"><option value="">بلا تصنيف</option>${inventoryState.categories.map(row => `<option value="${row.id}" ${row.id === (product ? product.category_id : inventoryState.category) ? 'selected' : ''}>${escapeLiveText(row.name)}</option>`).join('')}</select></div>${product ? activeField(product.active) : `${colorFields('1', '', '')}${inventoryField('new-cost', 'سعر الشراء (د.ل، اختياري)', '', 'inputmode="decimal"')}`}</div>${product ? '' : '<p class="subtle">لصنف فيه 24 لونًا اكتب من 1 إلى 24. يمكنك بعد الحفظ تغيير اسم كل لون وسعره.</p>'}<div class="profile-actions"><button class="primary-btn" id="product-save">حفظ</button><button class="secondary-btn" id="product-cancel">إلغاء</button></div>`);
   document.getElementById('product-cancel').onclick = () => product ? drawInventoryPanel() : openInventoryPanel('تفاصيل الصنف', 'اختر صنفًا لعرض ألوانه وكمياته.');
   document.getElementById('product-save').onclick = event => {
-    const values = { code: fieldText('product-code'), name: fieldText('product-name') };
+    const values = { code: fieldText('product-code'), name: fieldText('product-name'), category_id: fieldText('product-category') || null };
     if (!values.code || !values.name) return showInventoryMessage('أدخل كود الصنف واسمه.');
     if (product) {
       values.active = document.getElementById('item-active').value === 'true';
@@ -289,6 +295,62 @@ function showProductForm(product = null) {
     }, 'حُفظ الصنف وألوانه. افتح أي لون لإدخال كميته.');
   };
 }
+
+// ---- Categories: groups such as curtain or sofa fabrics, used to shorten the lists ----
+const loadCategories = () => fetchAllRows(() => db.from('product_categories').select('id,name').eq('company_id', window.AlnoorLiveContext.companyId).order('name').order('id'));
+const categoryName = id => inventoryState.categories.find(row => row.id === id)?.name || '';
+
+// Draws the buttons above a list of items and returns the test for the chosen one. `state` holds categories and category.
+function drawCategoryChips(boxId, state, products, redraw) {
+  const { categories } = state;
+  const used = categories.filter(row => products.some(product => product.category_id === row.id));
+  const choices = used.length ? [['', 'الكل'], ...used.map(row => [row.id, row.name]), ...(products.some(product => !product.category_id) ? [['none', 'بلا تصنيف']] : [])] : [];
+  if (!choices.some(([id]) => id === state.category)) state.category = '';
+  const box = document.getElementById(boxId);
+  box.hidden = !choices.length;
+  box.innerHTML = choices.map(([id, name]) => `<button data-category="${id}" aria-pressed="${id === state.category}">${escapeLiveText(name)}</button>`).join('');
+  box.querySelectorAll('[data-category]').forEach(button => button.onclick = () => { state.category = button.dataset.category; redraw(); box.querySelector('[aria-pressed="true"]')?.focus(); });
+  return product => !state.category || (product.category_id || 'none') === state.category;
+}
+
+function drawCategories() {
+  const { categories, products, editing } = inventoryState;
+  const category = categories.find(row => row.id === editing);
+  const open = id => { inventoryState.editing = id; drawInventoryPanel(); };
+  if (!category) {
+    inventoryState.editing = '';
+    openInventoryPanel('التصنيفات', `<div class="customer-list">${categories.map(row => `<button class="customer-row" data-edit-category="${row.id}"><span class="customer-row-info"><b>${escapeLiveText(row.name)}</b><small>عدد الأصناف: ${products.filter(product => product.category_id === row.id).length}</small></span></button>`).join('') || '<div class="empty-cart">لا توجد تصنيفات بعد.</div>'}</div><div class="customer-form">${inventoryField('category-new', 'تصنيف جديد', '', 'maxlength="60" placeholder="مثال: أقمشة ستائر"')}</div><button class="primary-btn" id="category-add">إضافة التصنيف</button>`);
+    document.querySelectorAll('[data-edit-category]').forEach(button => button.onclick = () => open(button.dataset.editCategory));
+    document.getElementById('category-add').onclick = event => {
+      const name = fieldText('category-new');
+      if (!name) return showInventoryMessage('اكتب اسم التصنيف.');
+      runInventoryAction(event.currentTarget, async () => { inventoryState.editing = (await saveCategory(db.from('product_categories').insert({ name, company_id: window.AlnoorLiveContext.companyId }))).id; }, 'أُضيف التصنيف. اختر أصنافه ثم احفظ.');
+    };
+    return;
+  }
+  openInventoryPanel(`تصنيف: ${category.name}`, `<div class="profile-actions"><button class="secondary-btn" id="category-back">كل التصنيفات</button></div><div class="customer-form">${inventoryField('category-name', 'اسم التصنيف', category.name, 'maxlength="60"')}</div><fieldset class="import-tags"><legend>أصناف هذا التصنيف</legend><div class="report-product-list">${products.map(product => `<label><input type="checkbox" data-in-category="${product.id}" ${product.category_id === category.id ? 'checked' : ''}><span>${escapeLiveText(product.code)} - ${escapeLiveText(product.name)}${product.category_id && product.category_id !== category.id ? ` (الآن: ${escapeLiveText(categoryName(product.category_id))})` : ''}</span></label>`).join('')}</div></fieldset><div class="profile-actions"><button class="primary-btn" id="category-save">حفظ</button><button class="secondary-btn" id="category-delete">حذف التصنيف</button></div>`);
+  document.getElementById('category-back').onclick = () => open('');
+  document.getElementById('category-save').onclick = event => {
+    const name = fieldText('category-name');
+    if (!name) return showInventoryMessage('اكتب اسم التصنيف.');
+    const chosen = new Set([...document.querySelectorAll('[data-in-category]:checked')].map(input => input.dataset.inCategory));
+    const was = product => product.category_id === category.id;
+    const move = async (list, id) => { if (list.length) { const { error } = await db.from('products').update({ category_id: id }).in('id', list.map(product => product.id)); if (error) throw error; } };
+    runInventoryAction(event.currentTarget, async () => {
+      if (name !== category.name) await saveCategory(db.from('product_categories').update({ name }).eq('id', category.id));
+      await move(products.filter(product => chosen.has(product.id) && !was(product)), category.id);
+      await move(products.filter(product => !chosen.has(product.id) && was(product)), null);
+      inventoryState.editing = '';
+    }, 'حُفظ التصنيف.');
+  };
+  const remove = document.getElementById('category-delete');
+  remove.onclick = () => {
+    if (!remove.dataset.sure) { remove.dataset.sure = '1'; remove.textContent = 'اضغط مرة أخرى للحذف'; return showInventoryMessage('تبقى الأصناف وألوانها كما هي، وتصبح بلا تصنيف.'); }
+    runInventoryAction(remove, async () => { await saveRow(db.from('product_categories').delete().eq('id', category.id)); inventoryState.editing = ''; }, 'حُذف التصنيف، وبقيت أصنافه.');
+  };
+}
+
+const saveCategory = query => saveRow(query).catch(error => { throw error.code === '23505' ? new Error('يوجد تصنيف بهذا الاسم.') : error; });
 
 function showColorsForm(product) {
   const colors = colorsOf(product.id);

@@ -165,24 +165,26 @@ window.renderLivePOS = async function (message = '', done = null) {
   }
   // A refused or unanswered sale opens on the payment, where it is sent again.
   saleStep = done ? 'done' : saleCart.pending || message ? 'pay' : 'items';
-  document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><input id="sale-search" aria-label="بحث في الأصناف" placeholder="اكتب رقم الصنف أو اسمه أو اللون"><p class="sale-note" id="sale-count" role="status"></p><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
+  document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><input id="sale-search" aria-label="بحث في الأصناف" placeholder="اكتب رقم الصنف أو اسمه أو اللون"><div class="category-chips" id="sale-chips" hidden></div><p class="sale-note" id="sale-count" role="status"></p><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
   showSalesMessage(message);
   try {
-    const [products, variants, stock, customers, session, maySell, mayDiscount, deposits] = await Promise.all([
-      fetchAllRows(() => db.from('products').select('id,code,name,image_path').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
+    const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories] = await Promise.all([
+      fetchAllRows(() => db.from('products').select('id,code,name,image_path,category_id').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
       fetchAllRows(() => db.from('customers').select('id,name,phone,area,archived_at').eq('shop_id', shop.id).order('name').order('id')),
       loadOpenSession(shop.id),
       mayInShop(shop.id, 'pos.sell'),
       mayInShop(shop.id, 'sale.discount'),
-      loadDeposits([shop.id])
+      loadDeposits([shop.id]),
+      loadCategories()
     ]);
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     const byProduct = new Map(products.map(product => [product.id, { ...product, colors: [] }]));
     const known = variants.filter(variant => byProduct.has(variant.product_id)).sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
     for (const variant of known) byProduct.get(variant.product_id).colors.push(variant);
-    saleData = { shop, session, maySell, mayDiscount, deposits, products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
+    // The chosen category stays from one sale to the next.
+    saleData = { shop, session, maySell, mayDiscount, deposits, categories, category: saleData?.category || '', products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
   } catch (error) {
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     document.getElementById('sale-session').textContent = `تعذر تحميل نقطة البيع. ${salesErrorText(error)}`;
@@ -228,7 +230,9 @@ function setSaleStep(step) {
 
 function drawSaleProducts() {
   const query = westernDigits(document.getElementById('sale-search').value).toLowerCase();
-  const rows = saleData.products.filter(product => `${product.code} ${product.name} ${product.colors.map(color => `${color.color_code} ${color.color_name}`).join(' ')}`.toLowerCase().includes(query));
+  const inCategory = drawCategoryChips('sale-chips', saleData, saleData.products, drawSaleProducts);
+  // Typed words look in every category, so an item is never missed because of the chosen one.
+  const rows = saleData.products.filter(product => (query || inCategory(product)) && `${product.code} ${product.name} ${product.colors.map(color => `${color.color_code} ${color.color_name}`).join(' ')}`.toLowerCase().includes(query));
   const shown = rows.slice(0, 60);
   document.getElementById('sale-list').hidden = false;
   document.getElementById('sale-colors').hidden = true;

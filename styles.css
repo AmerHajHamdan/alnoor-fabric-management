@@ -183,3 +183,8 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .import-tags{border:1px solid #ddd0c4;border-radius:12px;padding:4px 14px 14px;margin:14px 0}.import-tags legend{font-weight:600;padding:0 6px}.import-tags label{min-height:44px;font-size:16px}
 .log-item small{display:block}
 .import-problems{margin:8px 0;padding-inline-start:20px}.import-skip{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}.import-skip input{width:22px;height:22px}#import-screen>*+*{margin-top:12px}
+
+/* Item categories above a list of items */
+.category-chips{display:flex;flex-wrap:wrap;gap:8px}.category-chips[hidden]{display:none}#inventory-chips{margin:0 0 12px}
+.category-chips button{min-height:46px;padding:0 18px;border:1px solid #ddd0c4;border-radius:23px;background:#fff;color:#2f1c25;font-size:16px;font-weight:600}.category-chips button[aria-pressed=true]{background:#612742;border-color:#612742;color:#fff}
+.customer-form [data-managed][hidden]{display:none}

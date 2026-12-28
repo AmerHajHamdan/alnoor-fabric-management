@@ -1,19 +1,19 @@
 // ---- Change log and a copy of the data (live, management) ----
 const LOG_KINDS = {
-  prices: ['الأصناف والأسعار', ['products.insert', 'products.update', 'product_variants.insert', 'product_variants.update', 'product_costs.update']],
+  prices: ['الأصناف والأسعار', ['product_categories.insert', 'product_categories.update', 'products.insert', 'products.update', 'product_variants.insert', 'product_variants.update', 'product_costs.update']],
   customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'marketers.update']],
   employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset']],
   shops: ['المحلات والمخازن', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update']],
   backup: ['نسخ البيانات', ['backup.download']]
 };
 const LOG_TITLES = {
-  'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
-  'customers.insert': 'أُضيف عميل من نقطة البيع', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق',
+  'product_categories.insert': 'أُضيف تصنيف', 'product_categories.update': 'عُدّل تصنيف', 'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
+  'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق',
   'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف',
   'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات'
 };
 const LOG_FIELDS = {
-  name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
+  name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
   payment_term_days: 'أيام السداد', notes: 'الملاحظات', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة'
 };
 const LOG_PAGE = 200;
@@ -26,6 +26,7 @@ function logValue(key, value) {
   if (key === 'archived_at') return 'مؤرشف';
   if (key === 'image_path') return 'صورة';
   if (['price_lyd', 'cost_lyd', 'amount', 'previous_purchases_lyd'].includes(key)) return moneyText(toCents(value));
+  if (key === 'category_id') return names.get(value) || 'تصنيف محذوف';
   if (['marketer_id', 'warehouse_id', 'shop_id'].includes(key)) return names.get(value) || 'غير معروف';
   if (key === 'role') return EMPLOYEE_ROLES[value] || value;
   if (key === 'permission_overrides') return Object.entries(value).map(([code, allowed]) => `${allowed ? 'سماح' : 'منع'}: ${EMPLOYEE_PERMISSIONS[code] || code}`).join('، ') || 'حسب الدور';
@@ -62,16 +63,17 @@ window.renderChangeLog = async function () {
   page.innerHTML = `<div class="pos-head"><div><h1>سجل التغييرات</h1><p>من غيّر الأسعار والعملاء والصلاحيات والمحلات، ومتى. لا يمكن تعديل السجل أو حذفه.</p></div></div><div class="hint" id="sales-message" role="status" hidden></div><section class="card pos-panel"><div class="field"><label for="log-kind">ما الذي تريد رؤيته؟</label><select id="log-kind"><option value="">كل التغييرات</option>${Object.entries(LOG_KINDS).map(([key, [label]]) => `<option value="${key}">${label}</option>`).join('')}</select></div><div id="log-list" class="subtle">جارٍ التحميل…</div><button class="secondary-btn" id="log-more" hidden>عرض الأقدم</button></section>`;
   const { companyId } = window.AlnoorLiveContext;
   try {
-    const [staff, products, customers, marketers, shops, warehouses] = await Promise.all([
+    const [staff, products, customers, marketers, shops, warehouses, categories] = await Promise.all([
       loadStaff(),
       fetchAllRows(() => db.from('products').select('id,code,name').eq('company_id', companyId).order('id')),
       fetchAllRows(() => db.from('customers').select('id,name').order('id')),
       loadMarketers(),
       fetchAllRows(() => db.from('shops').select('id,name').eq('company_id', companyId).order('id')),
-      fetchAllRows(() => db.from('warehouses').select('id,name').eq('company_id', companyId).order('id'))
+      fetchAllRows(() => db.from('warehouses').select('id,name').eq('company_id', companyId).order('id')),
+      loadCategories()
     ]);
     if (request !== salesRequest) return;
-    logState = { staff, rows: [], names: new Map([...staff, ...[...customers, ...marketers, ...warehouses].map(row => [row.id, row.name]), ...shops.map(row => [row.id, receiptShopName(row.name)]), ...products.map(row => [row.id, `${row.code} - ${row.name}`])]) };
+    logState = { staff, rows: [], names: new Map([...staff, ...[...customers, ...marketers, ...warehouses, ...categories].map(row => [row.id, row.name]), ...shops.map(row => [row.id, receiptShopName(row.name)]), ...products.map(row => [row.id, `${row.code} - ${row.name}`])]) };
   } catch (error) {
     if (request !== salesRequest) return;
     document.getElementById('log-list').textContent = 'تعذر تحميل السجل.';
@@ -105,7 +107,7 @@ const dateTimeText = value => new Date(value).toLocaleString('en-GB', { timeZone
 // Every table with its key, so nothing is skipped between pages. Passwords and pictures are not in tables and are not here.
 const BACKUP_TABLES = {
   companies: 'id', shops: 'id', warehouses: 'id', shop_receipts: 'shop_id', company_memberships: 'user_id', employee_profiles: 'user_id', shop_memberships: 'shop_id,user_id', employee_salaries: 'id', payroll_entries: 'id',
-  products: 'id', product_variants: 'id', product_costs: 'product_id', stock_levels: 'warehouse_id,variant_id', stock_movements: 'id', marketers: 'id', customers: 'id', invoices: 'id', invoice_lines: 'id', invoice_line_costs: 'invoice_line_id', customer_payments: 'id', customer_deposits: 'id',
+  product_categories: 'id', products: 'id', product_variants: 'id', product_costs: 'product_id', stock_levels: 'warehouse_id,variant_id', stock_movements: 'id', marketers: 'id', customers: 'id', invoices: 'id', invoice_lines: 'id', invoice_line_costs: 'invoice_line_id', customer_payments: 'id', customer_deposits: 'id',
   return_requests: 'id', return_lines: 'id', cash_sessions: 'id', cash_session_members: 'session_id,user_id', expense_categories: 'id', expenses: 'id', stock_transfers: 'id', stock_transfer_lines: 'id', intershop_cash_settlements: 'id',
   suppliers: 'id', supplier_bills: 'id', supplier_bill_payments: 'id', treasury_entries: 'id', audit_events: 'id'
 };
@@ -113,7 +115,7 @@ const BACKUP_TABLES = {
 // The first sheets are for reading; the rest hold every column, for rebuilding the system if it is ever lost.
 function backupSheets(data, when) {
   const nameOf = table => { const names = new Map(data[table].map(row => [row.id, row.name])); return id => names.get(id) || ''; };
-  const [shop, marketer, product] = [nameOf('shops'), nameOf('marketers'), new Map(data.products.map(row => [row.id, row]))];
+  const [shop, marketer, category, product] = [nameOf('shops'), nameOf('marketers'), nameOf('product_categories'), new Map(data.products.map(row => [row.id, row]))];
   const paid = new Map();
   for (const row of data.customer_payments) paid.set(row.invoice_id, (paid.get(row.invoice_id) || 0) + toCents(row.amount_lyd));
   const invoices = data.invoices.filter(row => row.state === 'posted').map(row => {
@@ -131,7 +133,7 @@ function backupSheets(data, when) {
   const colors = [...data.product_variants].sort((a, b) => product.get(a.product_id).code.localeCompare(product.get(b.product_id).code, 'en', { numeric: true }) || a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
   const readable = [
     ['العملاء والديون', ['الاسم', 'المحل', 'الهاتف', 'المنطقة', 'المسوق', 'التاغ', 'صافي الفواتير', 'الدين', 'رصيده عندنا', 'الحالة'], [...customers.values()].map(row => [row.name, shop(row.shop_id), row.phone, row.area, marketer(row.marketer_id), row.tags, row.total / 100, row.due / 100, row.balance / 100, row.archived_at ? 'مؤرشف' : 'نشط'])],
-    ['الأصناف والكميات', ['كود الصنف', 'اسم الصنف', 'رقم اللون', 'اسم اللون', 'الوحدة', 'سعر البيع', 'سعر الشراء', ...data.warehouses.map(row => row.name)], colors.map(row => [product.get(row.product_id).code, product.get(row.product_id).name, row.color_code, row.color_name, INVENTORY_UNITS[row.unit], Number(row.price_lyd), costs.get(row.product_id) ?? '', ...data.warehouses.map(store => stock.get(`${store.id}:${row.id}`) || 0)])],
+    ['الأصناف والكميات', ['كود الصنف', 'اسم الصنف', 'التصنيف', 'رقم اللون', 'اسم اللون', 'الوحدة', 'سعر البيع', 'سعر الشراء', ...data.warehouses.map(row => row.name)], colors.map(row => [product.get(row.product_id).code, product.get(row.product_id).name, category(product.get(row.product_id).category_id), row.color_code, row.color_name, INVENTORY_UNITS[row.unit], Number(row.price_lyd), costs.get(row.product_id) ?? '', ...data.warehouses.map(store => stock.get(`${store.id}:${row.id}`) || 0)])],
     ['الفواتير', ['الرقم', 'التاريخ', 'المحل', 'العميل', 'الإجمالي', 'المرتجع', 'المقبوض', 'المتبقي'], [...invoices].sort((a, b) => a.created_at < b.created_at ? 1 : -1).map(row => [invoiceName(row), row.sale_date, shop(row.shop_id), customers.get(row.customer_id)?.name || 'بيع مباشر', Number(row.total_lyd), Number(row.returned_lyd), row.received / 100, row.due / 100])]
   ].map(([name, heads, rows]) => ({ name, rows: [heads, ...rows.map(row => row.map(value => value ?? ''))], widths: heads.map((head, index) => index ? 16 : 28) }));
   const raw = Object.keys(BACKUP_TABLES).map(table => {

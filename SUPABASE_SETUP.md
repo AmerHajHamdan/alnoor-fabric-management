@@ -119,6 +119,8 @@ Run `supabase-022-short-employee-codes.sql` in the SQL Editor after `supabase-02
 
 Run `supabase-023-sell-below-zero.sql` in the SQL Editor after `supabase-022-short-employee-codes.sql`, before publishing the scripts. A sale is no longer refused when the recorded stock is zero or too low; the balance goes below zero until a count or a receipt corrects it. Transfers still need enough stock.
 
+Run `supabase-024-item-categories.sql` in the SQL Editor after `supabase-023-sell-below-zero.sql`, before publishing the scripts. Management groups items into categories, which shorten the item lists. Whoever sells in a shop may correct a customer's name, phone and area.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.

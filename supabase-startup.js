@@ -167,7 +167,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=30'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=31'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -257,7 +257,7 @@ window.renderLiveCustomers = async function () {
     const readable = await shopsAllowedBy(shops, 'user_has_shop_access');
     const shopIds = [...readable];
     if (shopIds.length) {
-      const [writable, rows, invoices, payments, deposits, kept, marketers, collectable, payable] = await Promise.all([
+      const [writable, rows, invoices, payments, deposits, kept, marketers, collectable, payable, sellable] = await Promise.all([
         shopsAllowedBy(shops, 'user_has_shop_permission', { permission_code: 'customer.manage' }),
         fetchAllRows(() => db.from('customers').select(CUSTOMER_COLUMNS).in('shop_id', shopIds).order('name').order('id')),
         fetchAllRows(() => db.from('invoices').select('id,kind,invoice_number,customer_id,sale_date,subtotal_lyd,total_lyd,returned_lyd,refunded_lyd').in('shop_id', shopIds).eq('state', 'posted').order('sale_date', { ascending: false }).order('id')),
@@ -265,9 +265,9 @@ window.renderLiveCustomers = async function () {
         fetchAllRows(() => db.from('customer_deposits').select('id,customer_id,kind,amount_lyd,method,note,created_at').in('shop_id', shopIds).order('id')),
         fetchAllRows(() => db.from('return_requests').select('id,invoice_id,refund_lyd,approved_at').in('shop_id', shopIds).eq('refund_method', 'deposit').eq('state', 'completed').gt('refund_lyd', 0).order('id')),
         loadMarketers(),
-        ...['invoice.collect', 'return.approve'].map(code => shopsAllowedBy(shops.filter(shop => readable.has(shop.id)), 'user_has_shop_permission', { permission_code: code }))
+        ...['invoice.collect', 'return.approve', 'pos.sell'].map(code => shopsAllowedBy(shops.filter(shop => readable.has(shop.id)), 'user_has_shop_permission', { permission_code: code }))
       ]);
-      loaded = { writable, rows, invoices, payments, deposits, kept, marketers, collectable, payable, readable };
+      loaded = { writable, rows, invoices, payments, deposits, kept, marketers, collectable, payable, sellable, readable };
     } else {
       loaded = { readable };
     }
@@ -300,14 +300,16 @@ window.renderLiveCustomers = async function () {
     collectable: loaded.collectable,
     payable: loaded.payable,
     marketers: loaded.marketers,
-    writableShops: loaded.writable
+    writableShops: loaded.writable,
+    // Whoever sells may add a customer and correct the name, phone and area.
+    editableShops: new Set([...loaded.writable, ...loaded.sellable])
   });
 
   const setFilter = filter => { liveCustomerState.filter = filter; drawLiveCustomerList(); };
   document.getElementById('live-customers-active').onclick = () => setFilter('active');
   document.getElementById('live-customers-archived').onclick = () => setFilter('archived');
   document.getElementById('live-customer-search').oninput = drawLiveCustomerList;
-  if (loaded.writable.size) {
+  if (liveCustomerState.editableShops.size) {
     document.getElementById('live-customer-toolbar').insertAdjacentHTML('afterbegin', '<button class="primary-btn" id="live-customer-add">إضافة عميل</button>');
     document.getElementById('live-customer-add').onclick = () => showLiveCustomerForm();
   }
@@ -413,9 +415,9 @@ function drawLiveCustomerProfile(customerId) {
     await window.renderLiveCustomers();
     showLiveMessage('حُفظ الدين السابق.');
   });
-  document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="secondary-btn" id="live-customer-edit">تعديل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>` : '<span class="subtle">عرض فقط</span>';
+  document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="primary-btn" id="live-customer-edit">تعديل العميل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>` : liveCustomerState.editableShops.has(customer.shop_id) && !customer.archived_at ? '<button class="primary-btn" id="live-customer-edit">تعديل العميل</button>' : '<span class="subtle">عرض فقط</span>';
+  document.getElementById('live-customer-edit')?.addEventListener('click', () => showLiveCustomerForm(customer));
   if (canManage) {
-    document.getElementById('live-customer-edit').onclick = () => showLiveCustomerForm(customer);
     document.getElementById('live-customer-archive').onclick = () => toggleLiveCustomerArchive(customer);
   }
   drawLiveCustomerList();
@@ -461,17 +463,23 @@ function showDepositForm(customer, kind, balance, due) {
 const liveMarketerOptions = selectedId => `<option value="">بلا مسوق</option>${liveCustomerState.marketers.filter(row => row.active || row.id === selectedId).map(row => `<option value="${row.id}" ${row.id === selectedId ? 'selected' : ''}>${escapeLiveText(row.name)}</option>`).join('')}`;
 
 function showLiveCustomerForm(customer = null) {
-  const shops = window.AlnoorDemo.shops.filter(shop => shop.active && liveCustomerState.writableShops.has(shop.id));
+  const shops = window.AlnoorDemo.shops.filter(shop => shop.active && liveCustomerState.editableShops.has(shop.id));
   if (!shops.length) return;
   const defaultShopId = customer?.shop_id || shops.find(shop => shop.id === document.getElementById('branch').value)?.id || (shops.length === 1 ? shops[0].id : '');
   const wrap = document.getElementById('live-customer-form-wrap');
   const field = (id, label, value, attributes = '') => `<label for="${id}">${label}</label><input id="${id}" value="${escapeLiveText(value)}" ${attributes}>`;
+  const newId = crypto.randomUUID(); // Saving again after a lost answer adds one customer.
   showLiveMessage();
   document.getElementById('live-profile-name').textContent = customer ? customer.name : 'عميل جديد';
   document.getElementById('live-profile-actions').innerHTML = '';
   document.getElementById('live-customer-profile').style.display = 'none';
   wrap.style.display = 'block';
-  wrap.innerHTML = `<div class="hint">${customer ? 'تعديل بيانات العميل' : 'إضافة عميل إلى قاعدة البيانات'}</div><div class="customer-form"><div class="field"><label for="live-customer-shop">المحل</label><select id="live-customer-shop" ${customer ? 'disabled' : ''}>${defaultShopId ? '' : '<option value="">اختر المحل</option>'}${shops.map(shop => `<option value="${shop.id}" ${shop.id === defaultShopId ? 'selected' : ''}>${escapeLiveText(shop.name)}</option>`).join('')}</select></div><div class="field">${field('live-customer-name', 'اسم العميل', customer?.name)}</div><div class="field">${field('live-customer-phone', 'رقم الهاتف', customer?.phone, 'type="tel" dir="ltr"')}</div><div class="field">${field('live-customer-area', 'المدينة / المنطقة', customer?.area)}</div><div class="field"><label for="live-customer-marketer">المسوق</label><select id="live-customer-marketer">${liveMarketerOptions(customer?.marketer_id)}</select></div><div class="field">${field('live-customer-terms', 'مدة الدفع بالأيام', Number(customer?.payment_term_days || 0), 'type="number" min="0" step="1"')}</div><div class="field">${field('live-customer-tags', 'التاغ (افصل بينها بفاصلة)', customer?.tags, 'maxlength="200"')}</div><div class="field wide">${field('live-customer-notes', 'ملاحظات', customer?.notes)}</div></div><div class="profile-actions"><button class="primary-btn" id="live-customer-save">حفظ العميل</button><button class="secondary-btn" id="live-customer-cancel">إلغاء</button></div>`;
+  wrap.innerHTML = `<div class="hint">${customer ? 'تعديل بيانات العميل' : 'إضافة عميل إلى قاعدة البيانات'}</div><div class="customer-form"><div class="field"><label for="live-customer-shop">المحل</label><select id="live-customer-shop" ${customer ? 'disabled' : ''}>${defaultShopId ? '' : '<option value="">اختر المحل</option>'}${shops.map(shop => `<option value="${shop.id}" ${shop.id === defaultShopId ? 'selected' : ''}>${escapeLiveText(shop.name)}</option>`).join('')}</select></div><div class="field">${field('live-customer-name', 'اسم العميل', customer?.name)}</div><div class="field">${field('live-customer-phone', 'رقم الهاتف', customer?.phone, 'type="tel" dir="ltr"')}</div><div class="field">${field('live-customer-area', 'المدينة / المنطقة', customer?.area)}</div><div class="field" data-managed><label for="live-customer-marketer">المسوق</label><select id="live-customer-marketer">${liveMarketerOptions(customer?.marketer_id)}</select></div><div class="field" data-managed>${field('live-customer-terms', 'مدة الدفع بالأيام', Number(customer?.payment_term_days || 0), 'type="number" min="0" step="1"')}</div><div class="field" data-managed>${field('live-customer-tags', 'التاغ (افصل بينها بفاصلة)', customer?.tags, 'maxlength="200"')}</div><div class="field wide" data-managed>${field('live-customer-notes', 'ملاحظات', customer?.notes)}</div></div><div class="profile-actions"><button class="primary-btn" id="live-customer-save">حفظ العميل</button><button class="secondary-btn" id="live-customer-cancel">إلغاء</button></div>`;
+  // The other fields are for whoever manages the customers of the chosen shop.
+  const shopField = document.getElementById('live-customer-shop');
+  const managed = () => shopField.value ? liveCustomerState.writableShops.has(shopField.value) : liveCustomerState.writableShops.size > 0;
+  shopField.onchange = () => wrap.querySelectorAll('[data-managed]').forEach(part => { part.hidden = !managed(); });
+  shopField.onchange();
   document.getElementById('live-customer-cancel').onclick = () => {
     if (liveCustomerState.selectedId) return drawLiveCustomerProfile(liveCustomerState.selectedId);
     closeLiveCustomerForm();
@@ -484,11 +492,32 @@ function showLiveCustomerForm(customer = null) {
     if (!text('live-customer-shop')) return showLiveMessage('اختر محل العميل.');
     if (!text('live-customer-name')) return showLiveMessage('أدخل اسم العميل.');
     if (!Number.isInteger(terms) || terms < 0 || terms > 3650) return showLiveMessage('أدخل مدة دفع صحيحة بالأيام (0 أو أكثر).');
+    if (!managed()) {
+      const basics = { p_name: text('live-customer-name'), p_phone: text('live-customer-phone') || null, p_area: text('live-customer-area') || null };
+      return saveCustomerBasics(customer?.id || newId, () => customer ? callSales('update_sale_customer', { p_customer_id: customer.id, ...basics }) : callSales('create_sale_customer', { p_shop_id: text('live-customer-shop'), p_customer_id: newId, ...basics }), event.currentTarget);
+    }
     const values = { name: text('live-customer-name'), phone: text('live-customer-phone') || null, area: text('live-customer-area') || null, payment_term_days: terms, marketer_id: text('live-customer-marketer') || null, tags: text('live-customer-tags') || null, notes: text('live-customer-notes') || null };
     if (!customer) values.shop_id = text('live-customer-shop');
     await saveLiveCustomer(customer, values, event.currentTarget);
   };
   document.getElementById('live-customer-name').focus();
+}
+
+async function saveCustomerBasics(id, send, button) {
+  button.disabled = true;
+  showLiveMessage();
+  try { await send(); } catch (error) {
+    if (button.isConnected) { button.disabled = false; showLiveMessage(salesErrorText(error)); }
+    return;
+  }
+  if (!button.isConnected) return;
+  Object.assign(liveCustomerState, { selectedId: id, filter: 'active' });
+  const search = document.getElementById('live-customer-search').value;
+  await window.renderLiveCustomers();
+  if (!document.getElementById('live-customer-search')) return;
+  document.getElementById('live-customer-search').value = search;
+  drawLiveCustomerList();
+  showLiveMessage('حُفظ العميل.');
 }
 
 async function saveLiveCustomer(customer, values, button) {
