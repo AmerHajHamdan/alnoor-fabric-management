@@ -214,3 +214,23 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .category-chips{display:flex;flex-wrap:wrap;gap:8px}.category-chips[hidden]{display:none}#inventory-chips{margin:0 0 12px}
 .category-chips button{min-height:46px;padding:0 18px;border:1px solid #ddd0c4;border-radius:23px;background:#fff;color:#2f1c25;font-size:16px;font-weight:600}.category-chips button[aria-pressed=true]{background:#612742;border-color:#612742;color:#fff}
 .customer-form [data-managed][hidden]{display:none}
+
+/* ---- Screen of icons. Without .icon-menu on the body the menu on top is used as before. ---- */
+#home-button,#page-name{display:none}
+.icon-menu:not(.at-icons) #home-button{display:grid;place-items:center;flex:none;width:48px;height:48px;border:0;border-radius:12px;background:#ffffff2b;color:#fff}
+.icon-menu:not(.at-icons) #page-name{display:block;font-size:20px;white-space:nowrap}.icon-menu:not(.at-icons) .logo{display:none}
+.icon-menu .nav,.icon-menu #tabbar,.icon-menu #more-sheet{display:none}
+.icon-menu .top .me{margin-inline-start:0}.icon-menu.one-shop .top .me{margin-inline-start:auto}
+.icon-menu .main,.icon-menu.pos-workspace .main{padding-bottom:0}
+.icon-menu .sale[data-step=items] .sale-bar{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.icon-home{max-width:940px;margin:0 auto;display:grid;gap:34px;color:#2f1c25}
+.icon-day{display:flex;align-items:center;width:100%;border:1px solid #ddd0c4;border-radius:16px;background:#fff;color:inherit;padding:12px 6px;text-align:start;font-size:16px}
+.icon-day>span{flex:1;min-width:0;padding:0 18px;border-inline-end:1px solid #eadfd5}.icon-day small{display:block;font-size:15px;color:#5f5057}.icon-day b{font-size:23px;overflow-wrap:anywhere}.icon-day em{font-style:normal;font-weight:600;color:#612742;text-decoration:underline;padding:0 18px}
+.icon-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:26px 10px}
+.icon-tile{border:0;background:transparent;color:inherit;padding:4px 0;display:grid;justify-items:center;align-content:start;gap:10px;font-size:17px;font-weight:600;line-height:1.35;text-align:center}
+.icon-box{position:relative;width:88px;height:88px;border-radius:22px;color:#fff;display:grid;place-items:center;transition:transform .1s}.icon-tile:active .icon-box{transform:scale(.94)}
+.icon-box.sell{background:#612742}.icon-box.stock{background:#2f6b4f}.icon-box.money{background:#94600f}.icon-box.people{background:#2f5580}.icon-box.other{background:#5f5057}
+.icon-box i{position:absolute;top:-8px;inset-inline-end:-8px;min-width:32px;height:32px;padding:0 6px;border:3px solid #f7f3ed;border-radius:20px;background:#c8372d;font-style:normal;font-size:15px;font-weight:700;display:grid;place-items:center}
+.icon-home.few{padding-top:24px}.few .icon-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:44px 20px;max-width:620px;width:100%;margin:0 auto}.few .icon-tile{font-size:22px;gap:14px}.few .icon-box{width:140px;height:140px;border-radius:32px}.few .icon-box svg{width:70px;height:70px}
+@media(min-width:701px) and (max-width:1000px){.icon-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 10px}.icon-box{width:100px;height:100px}}
+@media(max-width:700px){.icon-home{gap:24px}.icon-day{flex-wrap:wrap;gap:10px 0}.icon-day>span{padding:0 10px}.icon-day>span:nth-child(3){border:0}.icon-day b{font-size:17px}.icon-day small{font-size:13px}.icon-day em{width:100%;padding:0 10px}.icon-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 6px}.icon-tile{font-size:15px}.icon-box{width:72px;height:72px;border-radius:19px}.few .icon-box{width:110px;height:110px}.few .icon-tile{font-size:19px}}

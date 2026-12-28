@@ -26,6 +26,28 @@ const MENU_PAGES = [
   { page: 'نسخة من البيانات', about: 'تنزيل كل البيانات في ملف Excel', group: 'الإعدادات', needs: ['users.manage'] }
 ];
 const MENU_MORE = 'M4 6h16M4 12h16M4 18h16';
+// The screen of icons: page, colour group, and its drawing where the menu has none.
+const MENU_TILES = [
+  ['نقطة البيع', 'sell', 'M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01'],
+  ['الفواتير', 'sell'],
+  ['العملاء', 'sell'],
+  ['الصندوق والمصاريف', 'money'],
+  ['المخزون والأصناف', 'stock', 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'],
+  ['التحويلات', 'stock', 'M4 8h14l-3-3M20 16H6l3 3'],
+  ['الموردون', 'money', 'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM17 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z'],
+  ['الخزينة', 'money', 'M4 4h16v15H4zM12 8.5a3 3 0 100 6 3 3 0 000-6zM7 19v2M17 19v2'],
+  ['التقارير', 'people'],
+  ['الموظفون والرواتب', 'people', 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 010 6.5M18 14.5c2 .8 3.5 2.8 3.5 5.5'],
+  ['الرواتب', 'people', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 9v.01M18 15v.01'],
+  ['الفروع والمخازن', 'other', 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6'],
+  ['الإيصالات والطباعة', 'other', 'M7 9V3h10v6M7 18H4V9h16v9h-3M7 14h10v7H7z'],
+  ['سجل التغييرات', 'other', 'M12 7v5l3 2M4 12a8 8 0 108-8 8 8 0 00-7 4M4 4v4h4'],
+  ['نسخة من البيانات', 'other', 'M12 3v11M8 10l4 4 4-4M4 17v4h16v-4']
+];
+const MENU_STYLE_KEY = 'alnoor-menu';
+// Icons, unless this device was set back to the menu on top.
+let iconMenu = true;
+try { iconMenu = localStorage.getItem(MENU_STYLE_KEY) !== 'bar'; } catch { /* icons */ }
 let menuCan = () => true;
 let menuPages = [];
 
@@ -38,10 +60,11 @@ function loadMenuPermissions({ data, error }) {
   menuCan = code => rows.some(row => row.permission_overrides?.[code] ?? (row.role === 'executive' ? code !== 'users.manage' : Boolean(MENU_ROLES[row.role]?.(code))));
 }
 
-const menuIcon = path => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"></path></svg>`;
+const menuIcon = (path, size = 24) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"></path></svg>`;
 
 function drawMenu() {
   menuPages = MENU_PAGES.filter(item => item.needs.some(menuCan));
+  document.body.classList.toggle('icon-menu', iconMenu);
   const nameOf = item => item.name || item.page;
   const groups = [...new Set(menuPages.filter(item => item.group).map(item => item.group))].map(name => ({ name, items: menuPages.filter(item => item.group === name) }));
   const alone = item => !item.group || groups.find(group => group.name === item.group).items.length === 1;
@@ -95,8 +118,39 @@ document.querySelector('.page').addEventListener('click', event => {
 document.getElementById('list-back').onclick = () => showDetail(false);
 document.getElementById('branch').addEventListener('change', () => showDetail(false));
 
+// ---- The screen of icons: every screen this employee may use, with what is waiting in it ----
+window.renderIconHome = async function () {
+  const request = ++salesRequest;
+  if (branchNarrowed) { document.getElementById('branch').value = 'all'; branchNarrowed = false; }
+  markPage('');
+  const tiles = MENU_TILES.map(([page, tone, icon]) => ({ tone, item: menuPages.find(row => row.page === page), icon })).filter(tile => tile.item);
+  const withSales = menuPages.some(item => item.page === 'الرئيسية');
+  const page = document.querySelector('.page');
+  page.innerHTML = `<div class="icon-home${tiles.length < 7 ? ' few' : ''}" id="icon-home">${withSales ? `<button type="button" class="icon-day" id="icon-day">${['مبيعات اليوم', 'المقبوض اليوم', 'على الحساب اليوم'].map(label => `<span><small>${label}</small><b>…</b></span>`).join('')}<em>تفاصيل اليوم</em></button>` : ''}<div class="icon-grid">${tiles.map(({ item, tone, icon }) => `<button type="button" class="icon-tile" data-tile="${item.page}"><span class="icon-box ${tone}">${menuIcon(icon || item.icon, 42)}</span><span>${item.short || item.name || item.page}</span></button>`).join('')}</div></div>`;
+  page.querySelectorAll('[data-tile]').forEach(button => button.onclick = () => openNavPage(button.dataset.tile));
+  if (withSales) document.getElementById('icon-day').onclick = () => openNavPage('الرئيسية');
+  const branch = document.getElementById('branch').value;
+  const shops = salesShops().filter(shop => branch === 'all' || shop.id === branch);
+  if (!shops.length) return;
+  let today;
+  try { today = await loadToday(shops, withSales); } catch { /* the icons work without the numbers */ }
+  if (request !== salesRequest || !document.getElementById('icon-home')) return;
+  if (withSales) {
+    const values = today ? [today.net, today.kept.cash + today.kept.card + today.kept.bank_transfer, today.onCredit].map(formatCents) : ['—', '—', '—'];
+    page.querySelectorAll('.icon-day b').forEach((box, index) => { box.textContent = values[index]; });
+  }
+  for (const button of page.querySelectorAll('[data-tile]')) {
+    const count = today ? today.waiting.filter(row => row.page === button.dataset.tile).length : 0;
+    if (count) button.querySelector('.icon-box').insertAdjacentHTML('beforeend', `<i aria-label="ينتظرك ${count}">${count}</i>`);
+  }
+};
+document.getElementById('home-button').onclick = () => window.renderIconHome();
+
 // Runs after the screen's own click handler.
 function markPage(page) {
+  const item = MENU_PAGES.find(row => row.page === page);
+  document.body.classList.toggle('at-icons', !page);
+  document.getElementById('page-name').textContent = page === 'الرئيسية' ? 'اليوم' : item ? item.short || item.name || item.page : '';
   document.body.classList.remove('detail-open');
   document.body.classList.toggle('pos-workspace', page === 'نقطة البيع');
   document.querySelectorAll('.nav [data-page],#tabbar button').forEach(button => {
@@ -116,11 +170,22 @@ function drawAccount() {
   document.getElementById('user-role').textContent = context.role === 'executive' ? 'الإدارة' : shops.map(shop => receiptShopName(shop.name)).join('، ');
   // Opened from its icon, the page has no browser button for this.
   document.getElementById('reload-app').onclick = () => window.location.reload();
+  const style = document.getElementById('menu-style');
+  style.textContent = iconMenu ? 'الرجوع إلى القائمة القديمة' : 'شاشة الأيقونات';
+  style.onclick = () => {
+    iconMenu = !iconMenu;
+    try { localStorage.setItem(MENU_STYLE_KEY, iconMenu ? 'icons' : 'bar'); } catch { /* until the page closes */ }
+    document.querySelector('.me').open = false;
+    document.body.classList.toggle('icon-menu', iconMenu);
+    drawAccount();
+    if (iconMenu) window.renderIconHome(); else openNavPage(menuPages[0]?.page);
+  };
   document.getElementById('sign-out').onclick = async () => { await db.auth.signOut({ scope: 'local' }); window.location.reload(); };
   document.body.classList.toggle('one-shop', shops.length === 1);
 }
 
-window.openFirstPage = () => { if (menuPages.length) openNavPage(menuPages[0].page); else document.querySelector('.page').innerHTML = '<div class="empty-cart">لا توجد شاشات متاحة لحسابك. راجع الإدارة.</div>'; };
+// Whoever only sells starts at the sale; the icons are one touch away.
+window.openFirstPage = () => { if (iconMenu && menuPages.length && menuPages[0].page !== 'نقطة البيع') window.renderIconHome(); else if (menuPages.length) openNavPage(menuPages[0].page); else document.querySelector('.page').innerHTML = '<div class="empty-cart">لا توجد شاشات متاحة لحسابك. راجع الإدارة.</div>'; };
 
 // Safari on older iPads ignores touch-action for two fingers, so its own zoom gesture is stopped too.
 ['gesturestart', 'gesturechange'].forEach(name => document.addEventListener(name, event => event.preventDefault(), { passive: false }));

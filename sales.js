@@ -136,6 +136,7 @@ document.getElementById('branch').addEventListener('change', () => {
   else if (document.getElementById('cash-screen')) window.renderLiveCash();
   else if (document.getElementById('sales-invoice-list')) window.renderLiveInvoices();
   else if (document.getElementById('home-screen')) window.renderConnectedHome();
+  else if (document.getElementById('icon-home')) window.renderIconHome();
   else if (document.getElementById('receipts-form')) window.renderLiveReceipts();
 });
 
@@ -999,33 +1000,21 @@ async function renderSessionSales(shop, session) {
 }
 
 // ---- Home: today's sales, and what is waiting for someone ----
-window.renderConnectedHome = async function () {
-  const request = ++salesRequest;
-  if (branchNarrowed) { document.getElementById('branch').value = 'all'; branchNarrowed = false; }
-  const branch = document.getElementById('branch').value;
-  const shops = salesShops().filter(shop => branch === 'all' || shop.id === branch);
+// Without withSales only what is waiting is asked for.
+async function loadToday(shops, withSales) {
   const ids = shops.map(shop => shop.id);
-  const page = document.querySelector('.page');
-  page.innerHTML = `<div class="home" id="home-screen"><h1>اليوم ${shops.length > 1 ? 'في كل المحلات' : `في ${escapeLiveText(receiptShopName(shops[0]?.name))}`}</h1><div class="empty-cart">جارٍ التحميل…</div></div>`;
-  if (!ids.length) return;
-  let today, invoices, payments, deposits, returns, transfers, sessions, copied;
-  try {
-    today = await businessToday();
-    [invoices, payments, deposits, returns, transfers, sessions, copied] = await Promise.all([
-      fetchAllRows(() => db.from('invoices').select('id,shop_id,total_lyd,returned_lyd,refunded_lyd').in('shop_id', ids).eq('state', 'posted').eq('kind', 'sale').eq('sale_date', today).order('id')),
-      fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd,method').in('shop_id', ids).eq('received_at', today).order('id')),
-      fetchAllRows(() => db.from('customer_deposits').select('id,kind,amount_lyd,method').in('shop_id', ids).eq('entry_date', today).order('id')),
-Promise.all([['state', 'pending'], ['completed_on', today]].map(([column, value]) => fetchAllRows(() => db.from('return_requests').select('id,shop_id,invoice_id,state,value_lyd,refund_lyd,refund_method,created_at').in('shop_id', ids).eq(column, value).order('id')))).then(lists => lists.flat()),
-      menuCan('inventory.transfer') ? fetchAllRows(() => db.from('stock_transfers').select('id,number,source_shop_id,destination_shop_id,sent_at').eq('state', 'in_transit').order('number')) : [],
-      menuCan('cash.open') ? fetchAllRows(() => db.from('cash_sessions').select('id,shop_id').in('shop_id', ids).eq('state', 'open').order('id')) : null,
-      // Only a reminder: without an answer the page goes on without it.
-      isManagement() ? lastBackup().catch(() => undefined) : undefined
-    ]);
-  } catch (error) {
-    if (request === salesRequest) page.querySelector('.empty-cart').textContent = `تعذر تحميل أرقام اليوم. ${salesErrorText(error)}`;
-    return;
-  }
-  if (request !== salesRequest || !document.getElementById('home-screen')) return;
+  const today = await businessToday();
+  const sales = ask => withSales ? fetchAllRows(ask) : [];
+  const [invoices, payments, deposits, returns, transfers, sessions, copied] = await Promise.all([
+    sales(() => db.from('invoices').select('id,shop_id,total_lyd,returned_lyd,refunded_lyd').in('shop_id', ids).eq('state', 'posted').eq('kind', 'sale').eq('sale_date', today).order('id')),
+    sales(() => db.from('customer_payments').select('id,invoice_id,amount_lyd,method').in('shop_id', ids).eq('received_at', today).order('id')),
+    sales(() => db.from('customer_deposits').select('id,kind,amount_lyd,method').in('shop_id', ids).eq('entry_date', today).order('id')),
+    Promise.all([['state', 'pending'], ...withSales ? [['completed_on', today]] : []].map(([column, value]) => fetchAllRows(() => db.from('return_requests').select('id,shop_id,invoice_id,state,value_lyd,refund_lyd,refund_method,created_at').in('shop_id', ids).eq(column, value).order('id')))).then(lists => lists.flat()),
+    menuCan('inventory.transfer') ? fetchAllRows(() => db.from('stock_transfers').select('id,number,source_shop_id,destination_shop_id,sent_at').eq('state', 'in_transit').order('number')) : [],
+    menuCan('cash.open') ? fetchAllRows(() => db.from('cash_sessions').select('id,shop_id').in('shop_id', ids).eq('state', 'open').order('id')) : null,
+    // Only a reminder: without an answer the page goes on without it.
+    isManagement() ? lastBackup().catch(() => undefined) : undefined
+  ]);
   const sum = (rows, column) => rows.reduce((total, row) => total + toCents(row[column]), 0);
   const completed = returns.filter(row => row.state === 'completed');
   const net = list => sum(invoices.filter(row => list.includes(row.shop_id)), 'total_lyd') - sum(completed.filter(row => list.includes(row.shop_id)), 'value_lyd');
@@ -1033,14 +1022,32 @@ Promise.all([['state', 'pending'], ['completed_on', today]].map(([column, value]
   const kept = method => sum(payments.filter(row => row.method === method), 'amount_lyd') + left('deposit', method) - left('withdrawal', method) - sum(completed.filter(row => row.refund_method === method), 'refund_lyd');
   const sold = new Set(invoices.map(row => row.id));
   const onCredit = sum(invoices, 'total_lyd') - sum(invoices, 'returned_lyd') + sum(invoices, 'refunded_lyd') - sum(payments.filter(row => sold.has(row.invoice_id)), 'amount_lyd');
-  const byShop = shops.map(shop => ({ name: receiptShopName(shop.name), cents: net([shop.id]) }));
-  const most = Math.max(1, ...byShop.map(row => row.cents));
   const nameOf = id => receiptShopName(window.AlnoorDemo.shops.find(shop => shop.id === id)?.name) || 'محل آخر';
   const waiting = [];
-  if (menuCan('return.request')) for (const row of returns.filter(item => item.state === 'pending')) waiting.push(['طلب مرتجع لم يكتمل', `${nameOf(row.shop_id)} · ${moneyText(toCents(row.value_lyd))} · ${timeText(row.created_at)}`, 'مراجعة', () => { invoiceState.filter = 'returns'; invoiceState.selectedId = row.invoice_id; openNavPage('الفواتير'); showDetail(true); }]);
-  for (const row of transfers.filter(item => ids.includes(item.source_shop_id) || ids.includes(item.destination_shop_id))) waiting.push([ids.includes(row.destination_shop_id) ? 'تحويل ينتظر الاستلام' : 'تحويل لم يُستلم بعد', `رقم ${row.number} · من ${nameOf(row.source_shop_id)} إلى ${nameOf(row.destination_shop_id)} · ${timeText(row.sent_at)}`, 'متابعة', () => openNavPage('التحويلات')]);
-  if (sessions) for (const shop of shops.filter(row => !sessions.some(session => session.shop_id === row.id))) waiting.push(['الصندوق لم يُفتح', receiptShopName(shop.name), 'فتح', () => { document.getElementById('branch').value = shop.id; openNavPage('الصندوق والمصاريف'); }]);
-  if (copied === null || Date.now() - new Date(copied) >= BACKUP_DAYS * 864e5) waiting.push(['نزّل نسخة من البيانات', copied ? `آخر نسخة: ${dateTimeText(copied)}` : 'لم تُنزّل أي نسخة بعد', 'فتح', () => openNavPage('نسخة من البيانات')]);
-  page.innerHTML = `<div class="home" id="home-screen"><h1>${page.querySelector('h1').innerHTML}</h1><div class="home-pair"><section><h2>المبيعات</h2><div class="home-total">${formatCents(net(ids))} <small>د.ل</small></div>${shops.length > 1 ? `<div class="home-shops">${byShop.map(row => `<div><span>${escapeLiveText(row.name)}</span><span>${formatCents(row.cents)}</span><i><span style="width:${Math.max(0, row.cents) / most * 100}%"></span></i></div>`).join('')}</div>` : `<div class="sale-note">${invoices.length ? `عدد الفواتير: ${invoices.length}` : 'لا توجد فواتير اليوم بعد.'}</div>`}</section><section class="home-now"><h2>يحتاج منك الآن</h2>${waiting.length ? `<ul>${waiting.slice(0, 6).map(([title, detail, action], index) => `<li><div><b>${title}</b><small>${escapeLiveText(detail)}</small></div><button data-waiting="${index}">${action}</button></li>`).join('')}</ul>${waiting.length > 6 ? `<small>و${waiting.length - 6} غيرها في شاشاتها.</small>` : ''}` : '<p>لا شيء ينتظرك الآن.</p>'}</section></div><section><h2>المقبوض اليوم، ويشمل تحصيل فواتير سابقة وإيداعات العملاء</h2><div class="home-pays">${[['نقدًا', kept('cash')], ['بطاقة', kept('card')], ['حوالة', kept('bank_transfer')], ['باقٍ على الحساب من بيع اليوم', onCredit]].map(([label, cents]) => `<div><small>${label}</small><b>${formatCents(cents)}</b></div>`).join('')}</div></section></div>`;
-  page.querySelectorAll('[data-waiting]').forEach(button => button.onclick = () => waiting[button.dataset.waiting][3]());
+  const wait = (page, title, detail, action, open = () => openNavPage(page)) => waiting.push({ page, title, detail, action, open });
+  if (menuCan('return.request')) for (const row of returns.filter(item => item.state === 'pending')) wait('الفواتير', 'طلب مرتجع لم يكتمل', `${nameOf(row.shop_id)} · ${moneyText(toCents(row.value_lyd))} · ${timeText(row.created_at)}`, 'مراجعة', () => { invoiceState.filter = 'returns'; invoiceState.selectedId = row.invoice_id; openNavPage('الفواتير'); showDetail(true); });
+  for (const row of transfers.filter(item => ids.includes(item.source_shop_id) || ids.includes(item.destination_shop_id))) wait('التحويلات', ids.includes(row.destination_shop_id) ? 'تحويل ينتظر الاستلام' : 'تحويل لم يُستلم بعد', `رقم ${row.number} · من ${nameOf(row.source_shop_id)} إلى ${nameOf(row.destination_shop_id)} · ${timeText(row.sent_at)}`, 'متابعة');
+  if (sessions) for (const shop of shops.filter(row => !sessions.some(session => session.shop_id === row.id))) wait('الصندوق والمصاريف', 'الصندوق لم يُفتح', receiptShopName(shop.name), 'فتح', () => { document.getElementById('branch').value = shop.id; openNavPage('الصندوق والمصاريف'); });
+  if (copied === null || Date.now() - new Date(copied) >= BACKUP_DAYS * 864e5) wait('نسخة من البيانات', 'نزّل نسخة من البيانات', copied ? `آخر نسخة: ${dateTimeText(copied)}` : 'لم تُنزّل أي نسخة بعد', 'فتح');
+  return { invoices, net: net(ids), kept: { cash: kept('cash'), card: kept('card'), bank_transfer: kept('bank_transfer') }, onCredit, byShop: shops.map(shop => ({ name: receiptShopName(shop.name), cents: net([shop.id]) })), waiting };
+}
+
+window.renderConnectedHome = async function () {
+  const request = ++salesRequest;
+  if (branchNarrowed) { document.getElementById('branch').value = 'all'; branchNarrowed = false; }
+  const branch = document.getElementById('branch').value;
+  const shops = salesShops().filter(shop => branch === 'all' || shop.id === branch);
+  const page = document.querySelector('.page');
+  page.innerHTML = `<div class="home" id="home-screen"><h1>اليوم ${shops.length > 1 ? 'في كل المحلات' : `في ${escapeLiveText(receiptShopName(shops[0]?.name))}`}</h1><div class="empty-cart">جارٍ التحميل…</div></div>`;
+  if (!shops.length) return;
+  let today;
+  try { today = await loadToday(shops, true); } catch (error) {
+    if (request === salesRequest) page.querySelector('.empty-cart').textContent = `تعذر تحميل أرقام اليوم. ${salesErrorText(error)}`;
+    return;
+  }
+  if (request !== salesRequest || !document.getElementById('home-screen')) return;
+  const { invoices, kept, byShop, waiting } = today;
+  const most = Math.max(1, ...byShop.map(row => row.cents));
+  page.innerHTML = `<div class="home" id="home-screen"><h1>${page.querySelector('h1').innerHTML}</h1><div class="home-pair"><section><h2>المبيعات</h2><div class="home-total">${formatCents(today.net)} <small>د.ل</small></div>${shops.length > 1 ? `<div class="home-shops">${byShop.map(row => `<div><span>${escapeLiveText(row.name)}</span><span>${formatCents(row.cents)}</span><i><span style="width:${Math.max(0, row.cents) / most * 100}%"></span></i></div>`).join('')}</div>` : `<div class="sale-note">${invoices.length ? `عدد الفواتير: ${invoices.length}` : 'لا توجد فواتير اليوم بعد.'}</div>`}</section><section class="home-now"><h2>يحتاج منك الآن</h2>${waiting.length ? `<ul>${waiting.slice(0, 6).map(({ title, detail, action }, index) => `<li><div><b>${title}</b><small>${escapeLiveText(detail)}</small></div><button data-waiting="${index}">${action}</button></li>`).join('')}</ul>${waiting.length > 6 ? `<small>و${waiting.length - 6} غيرها في شاشاتها.</small>` : ''}` : '<p>لا شيء ينتظرك الآن.</p>'}</section></div><section><h2>المقبوض اليوم، ويشمل تحصيل فواتير سابقة وإيداعات العملاء</h2><div class="home-pays">${[['نقدًا', kept.cash], ['بطاقة', kept.card], ['حوالة', kept.bank_transfer], ['باقٍ على الحساب من بيع اليوم', today.onCredit]].map(([label, cents]) => `<div><small>${label}</small><b>${formatCents(cents)}</b></div>`).join('')}</div></section></div>`;
+  page.querySelectorAll('[data-waiting]').forEach(button => button.onclick = () => waiting[button.dataset.waiting].open());
 };
