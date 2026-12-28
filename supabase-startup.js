@@ -167,7 +167,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=32'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=33'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);

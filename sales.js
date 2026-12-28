@@ -243,7 +243,7 @@ function drawSaleProducts() {
     const prices = product.colors.map(color => toCents(color.price_lyd));
     const low = Math.min(...prices);
     const total = product.colors.reduce((sum, color) => sum + saleStock(color.id), 0);
-    return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span>${total > 0 ? '' : 'الرصيد '}${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]} <b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
+    return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span><span class="${total > 0 ? '' : 'sale-none'}">${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</span><b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
   }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
   box.scrollTop = 0;
   box.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
@@ -253,22 +253,37 @@ function drawSaleProducts() {
   });
 }
 
+// What the other warehouses hold is asked for, so the colours stay small and show this shop's stock only.
+const otherWarehouses = () => window.AlnoorDemo.warehouses.filter(row => row.active && row.id !== saleData.shop.warehouseId);
+function showOtherStock(product, colors) {
+  const stores = [...window.AlnoorDemo.warehouses.filter(row => row.id === saleData.shop.warehouseId), ...otherWarehouses()];
+  const view = document.createElement('dialog');
+  view.className = 'keypad stock-view';
+  view.setAttribute('aria-label', 'رصيد المخازن');
+  view.innerHTML = `<div class="keypad-name"><b>رصيد المخازن · ${escapeLiveText(product.name)}</b><small>${INVENTORY_UNITS[colors[0].unit]}</small></div><div class="stock-rows"><table><thead><tr><th>اللون</th>${stores.map(row => `<th>${escapeLiveText(row.name.replace(/^مخزن\s+/, ''))}</th>`).join('')}</tr></thead><tbody>${colors.map(color => `<tr><th>${escapeLiveText(color.color_code)}</th>${stores.map(row => { const count = saleData.stock.get(`${row.id}:${color.id}`) || 0; return `<td class="${count > 0 ? '' : 'none'}">${formatQuantity(count, color.unit)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><button class="sale-main">إغلاق</button>`;
+  view.querySelector('.sale-main').onclick = () => view.close();
+  view.onclose = () => view.remove();
+  document.body.append(view);
+  view.showModal();
+  view.querySelector('.sale-main').focus();
+}
+
 function showSaleColors(product) {
-  const others = window.AlnoorDemo.warehouses.filter(row => row.active && row.id !== saleData.shop.warehouseId);
   const same = new Set(product.colors.map(color => toCents(color.price_lyd))).size === 1;
   const box = document.getElementById('sale-colors');
   const unit = product.colors[0].unit;
-  box.innerHTML = `<div class="sale-title"><button class="sale-plain" id="sale-colors-back">كل الأصناف</button>${product.image_path ? productPicture(product) : ''}<div><h1>اختر لون ${escapeLiveText(product.name)}</h1><div class="sale-note">${escapeLiveText(product.code)}${same ? ` · ${moneyText(toCents(product.colors[0].price_lyd))} لل${INVENTORY_UNITS[unit]}` : ''}</div></div></div><div class="sale-grid">${product.colors.map(color => {
+  box.innerHTML = `<div class="sale-title"><button class="sale-plain" id="sale-colors-back">كل الأصناف</button>${product.image_path ? productPicture(product) : ''}<div><h1>اختر لون ${escapeLiveText(product.name)}</h1><div class="sale-note">${escapeLiveText(product.code)}${same ? ` · ${moneyText(toCents(product.colors[0].price_lyd))} لل${INVENTORY_UNITS[unit]}` : ''}</div></div>${otherWarehouses().length ? '<button class="sale-plain" id="sale-others">المخازن الأخرى</button>' : ''}</div><div class="sale-grid small">${product.colors.map(color => {
     const own = saleStock(color.id);
-    // Only warehouses that have it, so an empty shelf here still finds an answer.
-    const elsewhere = others.map(row => [row.name, saleData.stock.get(`${row.id}:${color.id}`) || 0]).filter(([, count]) => count > 0).map(([name, count]) => `${escapeLiveText(name.replace(/^مخزن\s+/, ''))} ${formatQuantity(count, color.unit)}`).join(' · ');
-    return `<button class="sale-card" data-color="${color.id}"><strong>${escapeLiveText(color.color_code)}</strong><b>${escapeLiveText(color.color_name)}</b>${same ? '' : `<b>${moneyText(toCents(color.price_lyd))}</b>`}<span>${own > 0 ? 'المتوفر' : 'الرصيد'} ${formatQuantity(own, color.unit)} ${INVENTORY_UNITS[color.unit]}</span>${elsewhere ? `<small>في ${elsewhere}</small>` : ''}</button>`;
+    // "اللون 05" under 05 says nothing more, so only a real name is written.
+    const name = color.color_name && color.color_name !== color.color_code && color.color_name !== `اللون ${color.color_code}` ? `<b>${escapeLiveText(color.color_name)}</b>` : '';
+    return `<button class="sale-card" data-color="${color.id}"><strong>${escapeLiveText(color.color_code)}</strong>${name}<span>${same ? '' : `<b>${formatCents(toCents(color.price_lyd))}</b>`}<span class="${own > 0 ? '' : 'sale-none'}">${formatQuantity(own, color.unit)} ${INVENTORY_UNITS[color.unit]}</span></span></button>`;
   }).join('')}</div>`;
   document.getElementById('sale-list').hidden = true;
   box.hidden = false;
   window.scrollTo(0, 0);
   const back = () => { drawSaleProducts(); document.querySelector(`[data-product="${product.id}"]`)?.focus(); };
   document.getElementById('sale-colors-back').onclick = back;
+  document.getElementById('sale-others')?.addEventListener('click', () => showOtherStock(product, product.colors));
   document.getElementById('sale-colors-back').focus();
   box.querySelectorAll('[data-color]').forEach(button => button.onclick = () => {
     addSaleItem(saleData.variants.get(button.dataset.color));
@@ -303,7 +318,7 @@ function showSaleKeypad(id, field, added = false) {
   pad.className = 'keypad';
   pad.setAttribute('aria-label', 'لوحة الأرقام');
   const tab = (key, label) => `<button class="keypad-field" data-field="${key}"><small>${label}</small><b dir="ltr"></b></button>`;
-  pad.innerHTML = `<div class="keypad-name"><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || variant.color_code)}</b><small>المتوفر ${formatQuantity(saleStock(id), variant.unit)} ${unit}</small></div><div class="keypad-fields">${tab('quantity', `الكمية (${unit})`)}${saleData.mayDiscount ? tab('price', `سعر ال${unit} (د.ل)`) : ''}</div><div class="keypad-line"><span role="status" id="keypad-note"></span><button class="sale-link" id="keypad-list-price">السعر الأصلي ${formatCents(listPrice)}</button></div><div class="keypad-keys" dir="ltr">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(key => `<button data-key="${key}" ${key === '⌫' ? 'aria-label="مسح رقم"' : ''}>${key}</button>`).join('')}</div><div class="keypad-end"><button class="sale-plain" id="keypad-cancel">إلغاء</button><button class="sale-main" id="keypad-done">تم</button></div>`;
+  pad.innerHTML = `<div class="keypad-name"><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || variant.color_code)}</b><small>المتوفر ${formatQuantity(saleStock(id), variant.unit)} ${unit}</small></div>${otherWarehouses().length ? '<button class="sale-link" id="keypad-others">رصيده في المخازن الأخرى</button>' : ''}<div class="keypad-fields">${tab('quantity', `الكمية (${unit})`)}${saleData.mayDiscount ? tab('price', `سعر ال${unit} (د.ل)`) : ''}</div><div class="keypad-line"><span role="status" id="keypad-note"></span><button class="sale-link" id="keypad-list-price">السعر الأصلي ${formatCents(listPrice)}</button></div><div class="keypad-keys" dir="ltr">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(key => `<button data-key="${key}" ${key === '⌫' ? 'aria-label="مسح رقم"' : ''}>${key}</button>`).join('')}</div><div class="keypad-end"><button class="sale-plain" id="keypad-cancel">إلغاء</button><button class="sale-main" id="keypad-done">تم</button></div>`;
   const read = () => ({ tenths: Number(values.quantity) ? toTenths(values.quantity) : 0, price: Number(values.price) ? toCents(values.price) : 0 });
   const draw = () => {
     const { tenths, price } = read();
@@ -340,11 +355,13 @@ function showSaleKeypad(id, field, added = false) {
   pad.querySelectorAll('[data-key]').forEach(button => button.onclick = () => press(button.dataset.key));
   pad.querySelectorAll('[data-field]').forEach(button => button.onclick = () => { field = button.dataset.field; fresh = true; draw(); });
   pad.querySelector('#keypad-list-price').onclick = () => { values.price = formatCents(listPrice); fresh = true; draw(); };
+  pad.querySelector('#keypad-others')?.addEventListener('click', () => showOtherStock(product, [variant]));
   pad.querySelector('#keypad-cancel').onclick = cancel;
   pad.querySelector('#keypad-done').onclick = done;
   pad.oncancel = event => { event.preventDefault(); cancel(); };
   // A keyboard works too, wherever the focus is.
   const typed = event => {
+    if (document.querySelector('.stock-view')) return;
     const key = event.key === 'Backspace' ? '⌫' : westernDigits(event.key).replace(',', '.');
     if (event.key === 'Enter' && event.target.id !== 'keypad-cancel') { event.preventDefault(); done(); }
     else if (/^[\d.⌫]$/.test(key)) { event.preventDefault(); press(key); }
