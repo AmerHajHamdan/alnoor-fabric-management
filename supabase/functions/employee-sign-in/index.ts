@@ -1,4 +1,4 @@
-// Signs an employee in by number and code. Turn "Verify JWT" off: nobody is signed in yet when it is called.
+// Signs an employee in by number and code. "Verify JWT" stays on: the page's publishable key is enough to call it.
 // The database counts wrong tries and locks the account; see supabase-022-short-employee-codes.sql.
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 

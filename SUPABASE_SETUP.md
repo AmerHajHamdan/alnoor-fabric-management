@@ -121,7 +121,7 @@ Run `supabase-022-short-employee-codes.sql` in the SQL Editor after `supabase-02
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
 2. Create an Edge Function named exactly `manage-employee` from `supabase/functions/manage-employee/index.ts`, and leave JWT verification on. Its keys are provided by Supabase; do not paste any.
-3. Create an Edge Function named exactly `employee-sign-in` from `supabase/functions/employee-sign-in/index.ts`, and turn JWT verification off for it only: it is called before anyone is signed in.
+3. Create an Edge Function named exactly `employee-sign-in` from `supabase/functions/employee-sign-in/index.ts`, and leave JWT verification on: the page's publishable key is enough to call it before anyone is signed in.
 4. In Authentication settings, turn off public sign-ups. Accounts are created by the function only.
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
