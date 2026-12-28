@@ -7,10 +7,11 @@ const EMPLOYEE_PERMISSIONS = {
   'reports.view': 'عرض التقارير', 'shop.settings': 'إعدادات المحل', 'profit.view': 'سعر الشراء والأرباح', 'payroll.view': 'عرض الرواتب', 'payroll.edit': 'تعديل الرواتب'
 };
 const EMPLOYEE_ERRORS = {
-  weak_pin: 'الرمز ضعيف. استخدم 6 إلى 12 رقمًا، وتجنب التكرار والتسلسل مثل 111111 أو 123456.',
+  weak_pin: 'الرمز ضعيف. استخدم 4 إلى 8 أرقام، وتجنب التكرار والتسلسل مثل 1111 أو 1234.',
   invalid_code: 'رقم الموظف يجب أن يكون من رقمين إلى 8 أرقام.',
   code_taken: 'رقم الموظف مستخدم. اختر رقمًا آخر.',
-  forbidden: 'هذا الإجراء للإدارة فقط.'
+  forbidden: 'هذا الإجراء للإدارة فقط.',
+  same_pin: 'اختر رمزًا مختلفًا عن الرمز المؤقت.'
 };
 let employeeState = { rows: [], memberships: [], selectedId: null };
 let employeeRequest = 0;
@@ -73,7 +74,7 @@ function drawEmployeeList() {
 }
 
 const roleOptions = selected => Object.entries(EMPLOYEE_ROLES).map(([role, label]) => `<option value="${role}" ${role === selected ? 'selected' : ''}>${label}</option>`).join('');
-const pinField = id => `<label for="${id}">الرمز المؤقت</label><input id="${id}" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12"><small class="subtle">6 إلى 12 رقمًا. يُطلب من الموظف تغييره عند أول دخول.</small>`;
+const pinField = id => `<label for="${id}">الرمز المؤقت</label><input id="${id}" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"><small class="subtle">4 إلى 8 أرقام. يُطلب من الموظف تغييره عند أول دخول.</small>`;
 
 // Runs one save, keeps the button from being pressed twice, and reports failures in place.
 async function runEmployeeAction(button, action, done) {

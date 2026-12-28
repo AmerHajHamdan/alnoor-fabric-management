@@ -115,11 +115,14 @@ Run `supabase-020-return-at-once.sql` in the SQL Editor after `supabase-019-cust
 
 Run `supabase-021-price-for-one-sale.sql` in the SQL Editor after `supabase-020-return-at-once.sql`, before publishing the scripts. A line sent to `record_sale` may carry its own `unit_price` (needs `sale.discount`); the invoice line keeps the item's own price in `list_price_lyd`.
 
+Run `supabase-022-short-employee-codes.sql` in the SQL Editor after `supabase-021-price-for-one-sale.sql`, deploy both Edge Functions below, then publish the scripts. Employee codes are 4 to 8 digits. Supabase itself accepts no password under 6 characters, so the functions store a long password made from the code and a key that stays in the database (`employee_code_key`). Five wrong codes stop the account for 15 minutes, ten for an hour, and every five after that for a day; a new code from management opens it again. Codes set before 022 keep working until they are changed.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
 2. Create an Edge Function named exactly `manage-employee` from `supabase/functions/manage-employee/index.ts`, and leave JWT verification on. Its keys are provided by Supabase; do not paste any.
-3. In Authentication settings, turn off public sign-ups. Accounts are created by the function only.
+3. Create an Edge Function named exactly `employee-sign-in` from `supabase/functions/employee-sign-in/index.ts`, and turn JWT verification off for it only: it is called before anyone is signed in.
+4. In Authentication settings, turn off public sign-ups. Accounts are created by the function only.
 
 Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can never receive mail. Lost codes are reset by management, not by email.
 
@@ -136,5 +139,5 @@ The page is served by the Cloudflare Worker `alnoor-app` at `https://app.nourtex
 
 - Push a change to the `test` branch first: Cloudflare publishes it to the test copy (Worker `alnoor-test`). Merge it into `main` only after it works there and the change is approved.
 - Run a new SQL file in the test project first, then in the real one.
-- To build the test project from nothing: run the numbered SQL files in order, add one user under Authentication, run `supabase-test-data.sql`, and deploy `manage-employee`. The data file refuses to run where a company already exists.
+- To build the test project from nothing: run the numbered SQL files in order, add one user under Authentication, run `supabase-test-data.sql`, and deploy both Edge Functions. The data file refuses to run where a company already exists.
 - A free project pauses after a week without use. Open it in the Supabase dashboard and press Restore.

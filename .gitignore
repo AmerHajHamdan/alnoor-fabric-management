@@ -46,11 +46,14 @@
 !/supabase-019-customer-at-sale.sql
 !/supabase-020-return-at-once.sql
 !/supabase-021-price-for-one-sale.sql
+!/supabase-022-short-employee-codes.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
 !/supabase/functions/manage-employee/
 !/supabase/functions/manage-employee/index.ts
+!/supabase/functions/employee-sign-in/
+!/supabase/functions/employee-sign-in/index.ts
 !/wrangler.jsonc
 !/.assetsignore
 !/_headers

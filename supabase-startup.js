@@ -30,8 +30,14 @@ function businessToday() {
   return todayAnswer.date;
 }
 
-// Employee numbers sign in through an internal address that never receives mail.
-const signInEmail = login => /^[0-9]{2,8}$/.test(login) ? `emp-${login}@staff.alnoor.invalid` : login;
+// Management signs in with an email. An employee number goes through the server, which counts wrong codes.
+async function signIn(login, password) {
+  if (!/^[0-9]{2,8}$/.test(login)) return db.auth.signInWithPassword({ email: login, password });
+  const { data, error } = await db.functions.invoke('employee-sign-in', { body: { code: login, pin: password } });
+  if (error) return { error };
+  if (!data.ok) return { error: { code: data.error === 'locked' ? 'locked' : 'invalid_credentials', minutes: data.minutes } };
+  return db.auth.setSession(data);
+}
 
 function showAuthMessage(message, isError = true) {
   const output = document.getElementById('auth-message');
@@ -87,35 +93,41 @@ async function loadCompanyData(user) {
   loadMenuPermissions(shopRolesResult);
 }
 
-const isWeakPin = pin => !/^[0-9]{6,12}$/.test(pin) || /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
+const isWeakPin = pin => !/^[0-9]{4,8}$/.test(pin) || /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
 
 // Management knows the temporary code, so the employee replaces it before entering.
 function showPinChange() {
   const form = document.getElementById('auth-form');
   document.getElementById('auth-title').textContent = 'اختر رمزك الخاص';
   document.getElementById('auth-hint').textContent = 'الرمز الحالي مؤقت. اختر رمزًا جديدًا لا يعرفه غيرك.';
-  const field = (id, label) => `<label class="auth-field">${label}<input id="${id}" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" required></label>`;
+  const field = (id, label) => `<label class="auth-field">${label}<input id="${id}" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" required></label>`;
   const change = document.createElement('form');
-  change.innerHTML = `${field('pin-new', 'الرمز الجديد (6 إلى 12 رقمًا)')}${field('pin-repeat', 'أعد كتابة الرمز')}<button class="primary-btn" type="submit">حفظ والدخول</button><div class="auth-message" id="auth-message" role="status"></div>`;
+  change.innerHTML = `${field('pin-new', 'الرمز الجديد (4 إلى 8 أرقام)')}${field('pin-repeat', 'أعد كتابة الرمز')}<button class="primary-btn" type="submit">حفظ والدخول</button><div class="auth-message" id="auth-message" role="status"></div>`;
   form.replaceWith(change);
   change.onsubmit = async event => {
     event.preventDefault();
     const pin = document.getElementById('pin-new').value;
-    if (isWeakPin(pin)) return showAuthMessage('استخدم 6 إلى 12 رقمًا، وتجنب التكرار والتسلسل.');
+    if (isWeakPin(pin)) return showAuthMessage('استخدم 4 إلى 8 أرقام، وتجنب التكرار والتسلسل.');
     if (pin !== document.getElementById('pin-repeat').value) return showAuthMessage('الرمزان غير متطابقين.');
     const button = change.querySelector('button');
     button.disabled = true;
-    const { data, error } = await db.auth.updateUser({ password: pin, data: { must_change_pin: false } });
-    if (error) {
+    let user;
+    try {
+      await scriptsReady;
+      const { data, error } = await db.auth.setSession(await callEmployeeFunction({ action: 'change_own_pin', pin }));
+      if (error) throw error;
+      user = data.user;
+    } catch (error) {
       button.disabled = false;
-      return showAuthMessage(error.code === 'same_password' ? 'اختر رمزًا مختلفًا عن الرمز المؤقت.' : `تعذر حفظ الرمز: ${error.message}`);
+      return showAuthMessage(`تعذر حفظ الرمز. ${error.message}`);
     }
-    try { await startApp(data.user); } catch (loadError) { button.disabled = false; await showLoadFailure(loadError); }
+    try { await startApp(user); } catch (loadError) { button.disabled = false; await showLoadFailure(loadError); }
   };
 }
 
 function signInErrorText(error) {
   if (error.code === 'email_not_confirmed') return 'البريد غير مؤكد. راجع الإدارة.';
+  if (error.code === 'locked') return `أُوقف الدخول مؤقتًا بسبب محاولات خاطئة. حاول بعد ${error.minutes > 90 ? `${Math.ceil(error.minutes / 60)} ساعة` : `${error.minutes} دقيقة`}، أو اطلب من الإدارة رمزًا جديدًا.`;
   if (error.status === 429) return 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.';
   if (error.code === 'invalid_credentials' || error.status === 400) return 'الرقم أو الرمز غير صحيح. نسيت الرمز؟ اطلب من الإدارة إعادة ضبطه.';
   return 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.';
@@ -150,7 +162,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=27'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=28'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -163,10 +175,7 @@ document.getElementById('auth-form').addEventListener('submit', async event => {
   const button = document.getElementById('auth-submit');
   button.disabled = true;
   showAuthMessage('جارٍ التحقق من الحساب…', false);
-  const { data, error } = await db.auth.signInWithPassword({
-    email: signInEmail(document.getElementById('auth-email').value.trim()),
-    password: document.getElementById('auth-password').value
-  });
+  const { data, error } = await signIn(document.getElementById('auth-email').value.trim(), document.getElementById('auth-password').value);
   if (error) {
     showAuthMessage(signInErrorText(error));
     button.disabled = false;
