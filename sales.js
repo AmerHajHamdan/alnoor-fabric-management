@@ -239,7 +239,7 @@ function drawSaleProducts() {
     const prices = product.colors.map(color => toCents(color.price_lyd));
     const low = Math.min(...prices);
     const total = product.colors.reduce((sum, color) => sum + saleStock(color.id), 0);
-    return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span>${total > 0 ? `${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}` : 'نفد'} <b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
+    return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span>${total > 0 ? '' : 'الرصيد '}${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]} <b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
   }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
   box.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
     const product = saleData.byProduct.get(button.dataset.product);
@@ -257,7 +257,7 @@ function showSaleColors(product) {
     const own = saleStock(color.id);
     // Only warehouses that have it, so an empty shelf here still finds an answer.
     const elsewhere = others.map(row => [row.name, saleData.stock.get(`${row.id}:${color.id}`) || 0]).filter(([, count]) => count > 0).map(([name, count]) => `${escapeLiveText(name.replace(/^مخزن\s+/, ''))} ${formatQuantity(count, color.unit)}`).join(' · ');
-    return `<button class="sale-card" data-color="${color.id}" ${own > 0 ? '' : 'disabled'}><strong>${escapeLiveText(color.color_code)}</strong><b>${escapeLiveText(color.color_name)}</b>${same ? '' : `<b>${moneyText(toCents(color.price_lyd))}</b>`}<span>${own > 0 ? `المتوفر ${formatQuantity(own, color.unit)} ${INVENTORY_UNITS[color.unit]}` : 'نفد من مخزن المحل'}</span>${elsewhere ? `<small>في ${elsewhere}</small>` : ''}</button>`;
+    return `<button class="sale-card" data-color="${color.id}"><strong>${escapeLiveText(color.color_code)}</strong><b>${escapeLiveText(color.color_name)}</b>${same ? '' : `<b>${moneyText(toCents(color.price_lyd))}</b>`}<span>${own > 0 ? 'المتوفر' : 'الرصيد'} ${formatQuantity(own, color.unit)} ${INVENTORY_UNITS[color.unit]}</span>${elsewhere ? `<small>في ${elsewhere}</small>` : ''}</button>`;
   }).join('')}</div>`;
   document.getElementById('sale-list').hidden = true;
   box.hidden = false;
@@ -307,8 +307,8 @@ function showSaleKeypad(id, field, added = false) {
       button.classList.toggle('fresh', fresh && button.dataset.field === field);
       button.querySelector('b').textContent = values[button.dataset.field] || '0';
     });
-    const problem = !tenths ? 'اكتب الكمية.' : tenths > saleStock(id) ? 'الكمية أكبر من المتوفر.' : !price ? 'اكتب السعر.' : '';
-    pad.querySelector('#keypad-note').textContent = problem || `المجموع ${moneyText(Math.round(tenths * price / 10))}`;
+    const problem = !tenths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '';
+    pad.querySelector('#keypad-note').textContent = problem || `المجموع ${moneyText(Math.round(tenths * price / 10))}${tenths > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}`;
     pad.querySelector('#keypad-list-price').hidden = price === listPrice;
     pad.querySelector('[data-key="."]').disabled = field === 'quantity' && variant.unit === 'piece';
     pad.querySelector('#keypad-done').disabled = Boolean(problem);
@@ -377,7 +377,7 @@ function drawSaleCart() {
     const variant = saleData.variants.get(item.id);
     const product = saleData.byProduct.get(variant.product_id);
     const name = `${escapeLiveText(product.name)} ${escapeLiveText(variant.color_name || variant.color_code)}`;
-    return `<div class="sale-line"><div>${salePicture(product)}<div><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || '')}</b><small>${escapeLiveText(product.code)} - ${escapeLiveText(variant.color_code)} </small></div><span class="item-sum">${formatCents(saleLineCents(item))}</span></div><div class="sale-count"><button class="sale-plain" data-less="${item.id}" aria-label="أنقص ${name}">−</button><button class="sale-plain sale-number" data-quantity="${item.id}" dir="ltr" aria-label="كمية ${name}: ${formatQuantity(item.tenths, variant.unit)}">${formatQuantity(item.tenths, variant.unit)}</button><button class="sale-plain" data-more="${item.id}" aria-label="زد ${name}">+</button><span class="sale-note">${INVENTORY_UNITS[variant.unit]}</span><button class="sale-link" data-remove="${item.id}" aria-label="احذف ${name}">حذف</button></div><div class="sale-price"><span>${item.price === undefined ? '' : `<s>${formatCents(toCents(variant.price_lyd))}</s> `}<b>${formatCents(salePrice(item))}</b> لل${INVENTORY_UNITS[variant.unit]}${item.price === undefined ? '' : ' · لهذه الفاتورة فقط'}</span>${saleData.mayDiscount ? `<button class="sale-link" data-price="${item.id}" aria-label="غيّر سعر ${name}">تغيير السعر</button>` : ''}</div><div class="sale-over" data-over="${item.id}" hidden>المتوفر ${formatQuantity(saleStock(item.id), variant.unit)} ${INVENTORY_UNITS[variant.unit]} فقط</div></div>`;
+    return `<div class="sale-line"><div>${salePicture(product)}<div><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || '')}</b><small>${escapeLiveText(product.code)} - ${escapeLiveText(variant.color_code)} </small></div><span class="item-sum">${formatCents(saleLineCents(item))}</span></div><div class="sale-count"><button class="sale-plain" data-less="${item.id}" aria-label="أنقص ${name}">−</button><button class="sale-plain sale-number" data-quantity="${item.id}" dir="ltr" aria-label="كمية ${name}: ${formatQuantity(item.tenths, variant.unit)}">${formatQuantity(item.tenths, variant.unit)}</button><button class="sale-plain" data-more="${item.id}" aria-label="زد ${name}">+</button><span class="sale-note">${INVENTORY_UNITS[variant.unit]}</span><button class="sale-link" data-remove="${item.id}" aria-label="احذف ${name}">حذف</button></div><div class="sale-price"><span>${item.price === undefined ? '' : `<s>${formatCents(toCents(variant.price_lyd))}</s> `}<b>${formatCents(salePrice(item))}</b> لل${INVENTORY_UNITS[variant.unit]}${item.price === undefined ? '' : ' · لهذه الفاتورة فقط'}</span>${saleData.mayDiscount ? `<button class="sale-link" data-price="${item.id}" aria-label="غيّر سعر ${name}">تغيير السعر</button>` : ''}</div><div class="sale-over" data-over="${item.id}" hidden>الرصيد المسجل ${formatQuantity(saleStock(item.id), variant.unit)} ${INVENTORY_UNITS[variant.unit]}. يمكنك إتمام البيع.</div></div>`;
   }).join('');
   const total = '<div class="sale-sum"><span>المطلوب</span><strong><span class="sale-total"></span> <small>د.ل</small></strong></div>';
   const discountOpen = saleData.mayDiscount && (saleCart.amounts.discount || saleCart.showDiscount);
@@ -440,12 +440,11 @@ function updateSaleBalance() {
   }
   const { paid, valid, net, left } = saleBalance();
   showTotal(Math.max(0, net));
+  // The goods in hand decide: selling more than the recorded stock is a note, and the balance goes below zero.
   saleCart.items.forEach(item => { document.querySelector(`[data-over="${item.id}"]`).hidden = item.tenths <= saleStock(item.id); });
-  const over = saleCart.items.find(item => item.tenths > saleStock(item.id));
   const problem = saleBlockReason()
     || (!saleCart.items.length && 'أضف صنفًا إلى الفاتورة.')
     || (saleCart.items.some(item => !item.tenths) && SALES_ERRORS['invalid quantity'])
-    || (over && `كمية اللون ${saleData.variants.get(over.id).color_code} أكبر من المتوفر في مخزن المحل.`)
     || (!valid && SALES_ERRORS['invalid amount'])
     || (net < 0 && SALES_ERRORS['invalid discount'])
     || (paid.deposit > saleDeposit() && SALES_ERRORS['deposit too low'])
@@ -455,9 +454,9 @@ function updateSaleBalance() {
     || (paid.credit > 0 && !saleCart.customerId && SALES_ERRORS['customer required']);
   document.getElementById('sale-balance').textContent = problem || '';
   save.disabled = Boolean(problem);
-  const ready = saleCart.items.length && saleCart.items.every(item => item.tenths && item.tenths <= saleStock(item.id));
+  const ready = saleCart.items.length && saleCart.items.every(item => item.tenths);
   document.getElementById('sale-go').disabled = !ready;
-  // On a phone the quantities are corrected behind this button, so it stays open even when one is too large.
+  // On a phone the quantities are corrected behind this button, so it stays open even when one is missing.
   document.getElementById('sale-bar').hidden = !saleCart.items.length;
 }
 

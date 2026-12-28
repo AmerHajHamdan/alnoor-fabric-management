@@ -14,7 +14,8 @@ let inventoryRequest = 0;
 const isManagement = () => window.AlnoorLiveContext.role === 'executive';
 // Quantities are summed in tenths so repeated additions never drift.
 const toTenths = value => Math.round(Number(value) * 10);
-const formatQuantity = (tenths, unit) => unit === 'piece' ? String(tenths / 10) : (tenths / 10).toFixed(1);
+// The hidden mark keeps the minus on the left of the number inside Arabic text.
+const formatQuantity = (tenths, unit) => `${tenths < 0 ? '\u200e' : ''}${unit === 'piece' ? tenths / 10 : (tenths / 10).toFixed(1)}`;
 const stockOf = (warehouseId, variantId) => inventoryState.stock.get(`${warehouseId}:${variantId}`) || 0;
 const colorsOf = productId => inventoryState.variants.filter(row => row.product_id === productId);
 const branchWarehouse = () => window.AlnoorDemo.shops.find(shop => shop.id === document.getElementById('branch').value)?.warehouseId || null;

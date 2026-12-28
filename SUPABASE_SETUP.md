@@ -117,6 +117,8 @@ Run `supabase-021-price-for-one-sale.sql` in the SQL Editor after `supabase-020-
 
 Run `supabase-022-short-employee-codes.sql` in the SQL Editor after `supabase-021-price-for-one-sale.sql`, deploy both Edge Functions below, then publish the scripts. Employee codes are 4 to 8 digits. Supabase itself accepts no password under 6 characters, so the functions store a long password made from the code and a key that stays in the database (`employee_code_key`). Five wrong codes stop the account for 15 minutes, ten for an hour, and every five after that for a day; a new code from management opens it again. Codes set before 022 keep working until they are changed.
 
+Run `supabase-023-sell-below-zero.sql` in the SQL Editor after `supabase-022-short-employee-codes.sql`, before publishing the scripts. A sale is no longer refused when the recorded stock is zero or too low; the balance goes below zero until a count or a receipt corrects it. Transfers still need enough stock.
+
 ### Enabling employee sign-in (once per project)
 
 1. Run `supabase-002-employee-access.sql` in the SQL Editor.
