@@ -6,6 +6,11 @@ const [SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY] = TEST_COPY
 if (TEST_COPY) {
   document.title = 'نسخة تجريبية';
   document.body.classList.add('test-copy');
+  // Saved on the same iPad as the real one, it keeps its own name, colour and icon.
+  document.querySelector('meta[name="theme-color"]').content = '#0b5563';
+  document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'النور تجريبي';
+  document.querySelector('link[rel="manifest"]').href = 'app-test.webmanifest';
+  document.querySelectorAll('link[rel="icon"],link[rel="apple-touch-icon"]').forEach(link => { link.href = 'icon-test-180.png'; });
   document.querySelectorAll('.logo,.auth-brand b').forEach(name => { name.textContent = 'نسخة تجريبية'; });
 }
 // The CDN build declares a global `supabase`, so the client needs a different name.
@@ -162,7 +167,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=29'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=30'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);

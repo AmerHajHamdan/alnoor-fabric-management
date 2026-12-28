@@ -1,0 +1,23 @@
+{
+  "name": "النور: نسخة تجريبية",
+  "short_name": "النور تجريبي",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f3ed",
+  "theme_color": "#0b5563",
+  "icons": [
+    {
+      "src": "icon-test-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-test-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

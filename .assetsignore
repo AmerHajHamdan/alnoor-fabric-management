@@ -3,3 +3,5 @@
 !/index.html
 !/styles.css
 !/*.js
+!/app*.webmanifest
+!/icon*.png

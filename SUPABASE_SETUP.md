@@ -135,6 +135,10 @@ Employee numbers map to `emp-<number>@staff.alnoor.invalid`, an address that can
 
 The page is served by the Cloudflare Worker `alnoor-app` at `https://app.nourtextiles.com`, from the files that `.assetsignore` lets through; `wrangler.jsonc` holds the settings and `_headers` the response headers. `manage-employee` accepts calls only from the addresses in its `ALLOWED_ORIGINS`: deploy the function again after changing them.
 
+## Saving it on an iPad
+
+In Safari: Share, then Add to Home Screen, with Open as Web App on. It opens without the browser's bars and asks for sign-in once, because its storage is separate from Safari's. `app.webmanifest` and `icon-*.png` belong to the real page, `app-test.webmanifest` and `icon-test-*.png` to the test copy; `supabase-startup.js` picks them by address.
+
 ## Test copy
 
 `https://test.nourtextiles.com` is the same page with a teal bar that says «نسخة تجريبية». It uses its own Supabase project and made-up data, so nothing done there reaches the real records. `supabase-startup.js` picks the project by the page address.

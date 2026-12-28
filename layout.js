@@ -114,6 +114,8 @@ function drawAccount() {
   document.getElementById('user-avatar').textContent = context.name.slice(0, 1);
   document.getElementById('user-name').textContent = context.name;
   document.getElementById('user-role').textContent = context.role === 'executive' ? 'الإدارة' : shops.map(shop => receiptShopName(shop.name)).join('، ');
+  // Opened from its icon, the page has no browser button for this.
+  document.getElementById('reload-app').onclick = () => window.location.reload();
   document.getElementById('sign-out').onclick = async () => { await db.auth.signOut({ scope: 'local' }); window.location.reload(); };
   document.body.classList.toggle('one-shop', shops.length === 1);
 }

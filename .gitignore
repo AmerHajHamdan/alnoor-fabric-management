@@ -58,3 +58,5 @@
 !/wrangler.jsonc
 !/.assetsignore
 !/_headers
+!/app*.webmanifest
+!/icon*.png

@@ -4,9 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>النور للأقمشة | إدارة الفروع</title>
+  <meta name="theme-color" content="#612742">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="النور">
+  <link rel="manifest" href="app.webmanifest">
+  <link rel="icon" type="image/png" href="icon-180.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="preconnect" href="https://pbnyiljmscsjlbalgtte.supabase.co" crossorigin>
-  <link rel="preload" as="script" href="app.js?v=29">
-  <link rel="stylesheet" href="styles.css?v=29">
+  <link rel="preload" as="script" href="app.js?v=30">
+  <link rel="stylesheet" href="styles.css?v=30">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 </head><body class="auth-required">
 <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title"><div class="auth-card"><div class="brand auth-brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div><h1 id="auth-title">تسجيل الدخول</h1><p id="auth-hint">أدخل رقم الموظف ورمزك. تستخدم الإدارة البريد وكلمة المرور.</p><form id="auth-form"><label class="auth-field">رقم الموظف أو البريد<input id="auth-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><label class="auth-field">الرمز أو كلمة المرور<input id="auth-password" type="password" autocomplete="current-password" required></label><button class="primary-btn" id="auth-submit" type="submit">دخول</button><div class="auth-message" id="auth-message" role="status"></div></form></div></section>
@@ -16,28 +23,28 @@
     <b class="logo">النور للأقمشة</b>
     <nav class="nav" aria-label="القائمة"></nav>
     <select class="branch" id="branch" aria-label="المحل"><option value="all">كل المحلات</option></select>
-    <details class="me"><summary aria-label="الحساب"><span id="user-avatar">ن</span></summary><div><b id="user-name">—</b><small id="user-role"></small><button class="secondary-btn" id="sign-out">تسجيل الخروج</button></div></details>
+    <details class="me"><summary aria-label="الحساب"><span id="user-avatar">ن</span></summary><div><b id="user-name">—</b><small id="user-role"></small><button class="secondary-btn" id="reload-app">تحديث الشاشة</button><button class="secondary-btn" id="sign-out">تسجيل الخروج</button></div></details>
   </header>
   <main class="main"><button class="secondary-btn" id="list-back">رجوع إلى القائمة</button><section class="page"><div class="empty-cart">جارٍ التحميل…</div></section></main>
   <div id="more-sheet" hidden></div>
   <nav id="tabbar" aria-label="القائمة"></nav>
 </div><div class="toast" id="toast"></div>
-<script src="demo-data.js?v=29"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="supabase-startup.js?v=29"></script>
-<script src="employees.js?v=29"></script>
-<script src="inventory.js?v=29"></script>
-<script src="sales.js?v=29"></script>
-<script src="transfers.js?v=29"></script>
-<script src="treasury.js?v=29"></script>
-<script src="suppliers.js?v=29"></script>
-<script src="reports.js?v=29"></script>
-<script src="payroll.js?v=29"></script>
-<script src="receipts.js?v=29"></script>
-<script src="shops.js?v=29"></script>
-<script src="marketers.js?v=29"></script>
-<script src="import.js?v=29"></script>
-<script src="stock-import.js?v=29"></script>
-<script src="records.js?v=29"></script>
-<script src="layout.js?v=29"></script>
+<script src="demo-data.js?v=30"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script src="supabase-startup.js?v=30"></script>
+<script src="employees.js?v=30"></script>
+<script src="inventory.js?v=30"></script>
+<script src="sales.js?v=30"></script>
+<script src="transfers.js?v=30"></script>
+<script src="treasury.js?v=30"></script>
+<script src="suppliers.js?v=30"></script>
+<script src="reports.js?v=30"></script>
+<script src="payroll.js?v=30"></script>
+<script src="receipts.js?v=30"></script>
+<script src="shops.js?v=30"></script>
+<script src="marketers.js?v=30"></script>
+<script src="import.js?v=30"></script>
+<script src="stock-import.js?v=30"></script>
+<script src="records.js?v=30"></script>
+<script src="layout.js?v=30"></script>
 </body>
 </html>
