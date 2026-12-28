@@ -245,6 +245,7 @@ function drawSaleProducts() {
     const total = product.colors.reduce((sum, color) => sum + saleStock(color.id), 0);
     return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span>${total > 0 ? '' : 'الرصيد '}${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]} <b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
   }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
+  box.scrollTop = 0;
   box.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
     const product = saleData.byProduct.get(button.dataset.product);
     if (product.colors.length === 1) addSaleItem(product.colors[0]);
@@ -385,7 +386,10 @@ function drawSaleCart() {
   }).join('');
   const total = '<div class="sale-sum"><span>المطلوب</span><strong><span class="sale-total"></span> <small>د.ل</small></strong></div>';
   const discountOpen = saleData.mayDiscount && (saleCart.amounts.discount || saleCart.showDiscount);
-  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div>${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<button class="sale-main" id="sale-go">الدفع</button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}<div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
+  // Drawing again keeps the place in the lists; a new line is brought into view.
+  const lines = panel.querySelectorAll('.sale-line').length;
+  const places = [...panel.querySelectorAll('.sale-scroll')].map(list => list.scrollTop);
+  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div class="sale-scroll">${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<button class="sale-main" id="sale-go">الدفع</button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-scroll"><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}</div><div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
   const change = values => { Object.assign(saleCart, values); drawSaleCart(); };
   panel.querySelectorAll('[data-back]').forEach(button => button.onclick = () => setSaleStep('items'));
   panel.querySelectorAll('[data-method]').forEach(button => button.onclick = () => {
@@ -417,6 +421,7 @@ function drawSaleCart() {
   document.getElementById('sale-go').onclick = bar.onclick = () => { setSaleStep('pay'); updateSaleBalance(); };
   document.getElementById('sale-save').onclick = saveSale;
   updateSaleBalance();
+  panel.querySelectorAll('.sale-scroll').forEach((list, index) => { list.scrollTop = index === 0 && saleCart.items.length > lines ? list.scrollHeight : places[index] || 0; });
 }
 
 function saleBalance() {
