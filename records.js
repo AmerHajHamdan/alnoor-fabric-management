@@ -1,20 +1,20 @@
 // ---- Change log and a copy of the data (live, management) ----
 const LOG_KINDS = {
   prices: ['الأصناف والأسعار', ['product_categories.insert', 'product_categories.update', 'products.insert', 'products.update', 'product_variants.insert', 'product_variants.update', 'product_costs.update']],
-  customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'marketers.update']],
+  customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'marketers.update', 'invoices.update']],
   employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'employee_details.insert', 'employee_details.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset']],
   shops: ['المحلات والمخازن', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update']],
   backup: ['نسخ البيانات', ['backup.download']]
 };
 const LOG_TITLES = {
   'product_categories.insert': 'أُضيف تصنيف', 'product_categories.update': 'عُدّل تصنيف', 'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
-  'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق',
+  'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق', 'invoices.update': 'عُدّلت ملاحظة فاتورة',
   'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'employee_details.insert': 'أُضيفت بيانات موظف', 'employee_details.update': 'عُدّلت بيانات موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف',
   'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات'
 };
 const LOG_FIELDS = {
   name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
-  payment_term_days: 'أيام السداد', notes: 'الملاحظات', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة'
+  payment_term_days: 'أيام السداد', notes: 'الملاحظات', note: 'الملاحظة', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة'
 };
 const LOG_PAGE = 200;
 let logState = null;
