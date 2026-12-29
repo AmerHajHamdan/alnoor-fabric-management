@@ -195,7 +195,7 @@ async function loadDepositReceipt(depositId) {
 }
 
 // One press prints on the shop's printer; the window stays open only when something needs attention.
-window.printReceipt = async function (opener, invoiceId, paymentId, depositId) {
+window.printReceipt = async function (opener, invoiceId, paymentId, depositId, load) {
   opener.disabled = true;
   document.getElementById('receipt-modal')?.remove();
   const modal = document.createElement('div');
@@ -204,13 +204,14 @@ window.printReceipt = async function (opener, invoiceId, paymentId, depositId) {
   modal.innerHTML = '<section class="variant-box receipt-box" role="dialog" aria-modal="true" aria-label="طباعة الإيصال"><div class="variant-title"><h2>طباعة الإيصال</h2><button class="secondary-btn" data-close>إغلاق</button></div><div class="hint" id="receipt-status" role="status">جارٍ تجهيز الإيصال…</div><div class="profile-actions" id="receipt-actions" hidden><button class="primary-btn" id="receipt-send">طباعة</button><button class="secondary-btn" id="receipt-device">طباعة من نافذة الجهاز</button></div><div class="receipt-preview" id="receipt-preview"></div></section>';
   const close = () => { modal.remove(); opener.disabled = false; if (opener.isConnected) opener.focus(); };
   modal.onclick = event => { if (event.target === modal || event.target.closest('[data-close]')) close(); };
-  modal.onkeydown = event => { if (event.key === 'Escape') close(); };
-  document.querySelector('.page').append(modal);
+  modal.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+  // Over an open window, such as the customer's, or it would be hidden behind it.
+  (document.querySelector('dialog[open]') || document.querySelector('.page')).append(modal);
   modal.querySelector('[data-close]').focus();
   const status = modal.querySelector('#receipt-status');
   let receipt;
   try {
-    receipt = await (depositId ? loadDepositReceipt(depositId) : loadReceipt(invoiceId, paymentId));
+    receipt = await (load ? load() : depositId ? loadDepositReceipt(depositId) : loadReceipt(invoiceId, paymentId));
   } catch (error) {
     status.textContent = `تعذر تجهيز الإيصال. ${salesErrorText(error)} ${depositId ? 'العملية' : 'الفاتورة'} محفوظة.`;
     return;

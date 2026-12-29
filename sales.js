@@ -173,7 +173,7 @@ window.renderLivePOS = async function (message = '', done = null) {
       fetchAllRows(() => db.from('products').select('id,code,name,image_path,category_id').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
-      fetchAllRows(() => db.from('customers').select('id,name,phone,area,archived_at').eq('shop_id', shop.id).order('name').order('id')),
+      fetchAllRows(() => db.from('customers').select('id,name,phone,area,marketer_id,archived_at').eq('shop_id', shop.id).order('name').order('id')),
       loadOpenSession(shop.id),
       mayInShop(shop.id, 'pos.sell'),
       mayInShop(shop.id, 'sale.discount'),
@@ -407,7 +407,7 @@ function drawSaleCart() {
   // Drawing again keeps the place in the lists; a new line is brought into view.
   const lines = panel.querySelectorAll('.sale-line').length;
   const places = [...panel.querySelectorAll('.sale-scroll')].map(list => list.scrollTop);
-  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div class="sale-scroll">${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<button class="sale-main" id="sale-go">الدفع</button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-scroll"><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}</div><div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
+  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div class="sale-scroll">${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<div class="sale-corner"><button class="sale-plain" id="sale-customer-open"></button><button class="sale-main" id="sale-go">الدفع</button></div></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-scroll"><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع على أكثر من طريقة'}</button>${discountOpen ? amount('discount', 'الخصم بالدينار') : saleData.mayDiscount ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}</div><div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save">${saleCart.pending ? 'إعادة المحاولة' : 'حفظ الفاتورة'}</button></div></div></div>`;
   const change = values => { Object.assign(saleCart, values); drawSaleCart(); };
   panel.querySelectorAll('[data-back]').forEach(button => button.onclick = () => setSaleStep('items'));
   panel.querySelectorAll('[data-method]').forEach(button => button.onclick = () => {
@@ -435,6 +435,7 @@ function drawSaleCart() {
   panel.querySelectorAll('[data-remove]').forEach(button => button.onclick = () => { saleCart.items = saleCart.items.filter(row => row.id !== button.dataset.remove); if (!saleCart.items.length) setSaleStep('items'); drawSaleCart(); });
   document.getElementById('sale-clear')?.addEventListener('click', () => { saleCart = emptySaleCart(saleData.shop.id); showSalesMessage(); setSaleStep('items'); drawSaleCart(); });
   drawSaleCustomer();
+  drawSaleCustomerButton();
   bar.innerHTML = `<span>الفاتورة والدفع${saleCart.items.length ? ` · ${saleCountText(saleCart.items.length)}` : ''}</span><span class="sale-total"></span>`;
   document.getElementById('sale-go').onclick = bar.onclick = () => { setSaleStep('pay'); updateSaleBalance(); };
   document.getElementById('sale-save').onclick = saveSale;
@@ -531,23 +532,27 @@ function drawSaleCustomer() {
   draw();
 }
 
-function showNewSaleCustomer(text, choose) {
-  const box = document.getElementById('sale-customer');
+const showNewSaleCustomer = (text, choose) => newCustomerForm(document.getElementById('sale-customer'), text, choose, () => drawSaleCustomer());
+
+// Adds a customer in the given box, then hands over the id.
+function newCustomerForm(box, text, added, cancel) {
   const phone = looksLikePhone(text);
   const id = crypto.randomUUID();
-  box.innerHTML = `<div class="sale-new"><b>عميل جديد</b><label for="new-customer-name">الاسم</label><input id="new-customer-name" maxlength="120" autocomplete="off" value="${phone ? '' : escapeLiveText(text)}"><label for="new-customer-phone">الهاتف (اختياري)</label><input id="new-customer-phone" type="tel" dir="ltr" maxlength="30" autocomplete="off" value="${phone ? escapeLiveText(westernDigits(text)) : ''}"><label for="new-customer-area">المنطقة (اختياري)</label><input id="new-customer-area" maxlength="120" autocomplete="off"><p class="sale-note" id="new-customer-problem" role="status" hidden></p><div class="sale-new-actions"><button class="sale-plain strong" id="new-customer-save">حفظ واختيار</button><button class="sale-plain" id="new-customer-cancel">إلغاء</button></div></div>`;
-  const value = field => document.getElementById(`new-customer-${field}`).value.trim();
-  const save = document.getElementById('new-customer-save');
-  const problem = message => { const note = document.getElementById('new-customer-problem'); note.textContent = message; note.hidden = !message; };
-  document.getElementById('new-customer-cancel').onclick = () => drawSaleCustomer();
+  box.innerHTML = `<div class="sale-new"><b>عميل جديد</b><label for="new-customer-name">الاسم</label><input id="new-customer-name" maxlength="120" autocomplete="off" value="${phone ? '' : escapeLiveText(text)}"><label for="new-customer-phone">الهاتف (اختياري)</label><input id="new-customer-phone" type="tel" dir="ltr" maxlength="30" autocomplete="off" value="${phone ? escapeLiveText(westernDigits(text)) : ''}"><label for="new-customer-area">المنطقة (اختياري)</label><input id="new-customer-area" maxlength="120" autocomplete="off"><label for="new-customer-marketer">المسوق (اختياري)</label><select id="new-customer-marketer"><option value="">بلا مسوق</option></select><p class="sale-note" id="new-customer-problem" role="status" hidden></p><div class="sale-new-actions"><button class="sale-plain strong" id="new-customer-save">حفظ واختيار</button><button class="sale-plain" id="new-customer-cancel">إلغاء</button></div></div>`;
+  const field = name => box.querySelector(`#new-customer-${name}`);
+  const value = name => field(name).value.trim();
+  const save = field('save');
+  const problem = message => { const note = field('problem'); note.textContent = message; note.hidden = !message; };
+  loadSaleMarketers().then(rows => field('marketer')?.insertAdjacentHTML('beforeend', rows.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')), () => { /* the customer can still be added */ });
+  field('cancel').onclick = cancel;
   save.onclick = async () => {
-    const customer = { id, name: value('name').replace(/\s+/g, ' '), phone: value('phone') || null, area: value('area') || null };
-    if (!customer.name) { problem('اكتب اسم العميل.'); return document.getElementById('new-customer-name').focus(); }
+    const customer = { id, name: value('name').replace(/\s+/g, ' '), phone: value('phone') || null, area: value('area') || null, marketer_id: value('marketer') || null };
+    if (!customer.name) { problem('اكتب اسم العميل.'); return field('name').focus(); }
     save.disabled = true;
     problem('');
     try {
       // Pressing again after a lost answer sends the same id, so the customer is added once.
-      await callSales('create_sale_customer', { p_shop_id: saleData.shop.id, p_customer_id: id, p_name: customer.name, p_phone: customer.phone, p_area: customer.area });
+      await callSales('create_sale_customer', { p_shop_id: saleData.shop.id, p_customer_id: id, p_name: customer.name, p_phone: customer.phone, p_area: customer.area, p_marketer_id: customer.marketer_id });
     } catch (error) {
       if (!save.isConnected) return;
       save.disabled = false;
@@ -555,10 +560,10 @@ function showNewSaleCustomer(text, choose) {
     }
     if (!save.isConnected) return;
     saleData.customers = [...saleData.customers, customer].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-    choose(id);
+    added(id);
   };
   box.onkeydown = event => { if (event.key === 'Enter' && event.target.matches('input')) save.click(); };
-  document.getElementById(phone || !text ? 'new-customer-name' : 'new-customer-phone').focus();
+  field(phone || !text ? 'name' : 'phone').focus();
 }
 
 async function saveSale() {
