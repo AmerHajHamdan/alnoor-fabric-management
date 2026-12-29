@@ -11,10 +11,11 @@ function reportPeriod(period, today) {
   return {
     today: [today, today], yesterday: [reportDay(today, -1), reportDay(today, -1)],
     week: [saturday, reportDay(saturday, 5)], last_week: [reportDay(saturday, -7), reportDay(saturday, -2)],
-    month: [month(0), reportDay(month(1), -1)], last_month: [month(-1), reportDay(month(0), -1)]
+    month: [month(0), reportDay(month(1), -1)], last_month: [month(-1), reportDay(month(0), -1)],
+    quarter: [month(-2), reportDay(month(1), -1)], year: [`${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`], last_year: [`${today.slice(0, 4) - 1}-01-01`, `${today.slice(0, 4) - 1}-12-31`]
   }[period];
 }
-const REPORT_PERIODS = { today: 'اليوم', yesterday: 'أمس', week: 'أسبوع العمل (السبت إلى الخميس)', last_week: 'أسبوع العمل الماضي', month: 'هذا الشهر', last_month: 'الشهر الماضي', custom: 'فترة مخصصة' };
+const REPORT_PERIODS = { today: 'اليوم', yesterday: 'أمس', week: 'أسبوع العمل (السبت إلى الخميس)', last_week: 'أسبوع العمل الماضي', month: 'هذا الشهر', last_month: 'الشهر الماضي', quarter: 'آخر 3 أشهر', year: 'هذه السنة', last_year: 'السنة الماضية', custom: 'فترة مخصصة' };
 
 window.renderLiveReports = async function () {
   const request = ++salesRequest;
@@ -150,5 +151,6 @@ function drawReport(output, report, shops, profit, profitShops, spending) {
   if (reportState.from !== reportState.to) parts.push(table('الأيام', ['اليوم', 'الفواتير', 'صافي المبيعات (د.ل)'], report.days.map(row => [`<bdi>${row.day}</bdi>`, row.invoices, signed(net(row))]), 'لا توجد مبيعات في هذه الفترة.'));
   if (spending) parts.push(table('كل المصاريف حسب القسم (د.ل)', ['القسم', ...(shops.length > 1 ? shops.map(shop => escapeLiveText(receiptShopName(shop.name))) : []), 'المجموع'], [...sections.filter(([key]) => key !== 'salaries' || spending.some(row => row.salaries !== null)).map(([key, label]) => [label, key]), ['المجموع']].map(([label, key]) => { const keys = key ? [key] : undefined; return [label, ...(shops.length > 1 ? shops.map(shop => formatCents(spentOf([shop], keys))) : []), formatCents(spentOf(shops, keys))]; }), ''));
   if (whole) parts.push(table('مصاريف الدرج حسب التصنيف', ['التصنيف', 'العدد', 'المجموع (د.ل)'], report.expenses.map(row => [row.category ? escapeLiveText(row.category) : 'بلا تصنيف', row.entries, formatCents(toCents(row.total))]), 'لا توجد مصاريف في هذه الفترة.'));
-  output.innerHTML = `<div class="report-parts">${parts.join('')}</div>`;
+  output.innerHTML = `${EXPORT_BUTTONS}<div class="report-parts">${parts.join('')}</div>`;
+  bindExport(output, { title: 'تقرير', lines: [shops.length === 1 ? receiptShopName(shops[0].name) : `كل المحلات (${shops.length})`, periodText(reportState), ...(whole ? [] : [`أصناف مختارة (${reportState.chosen.size})`])] });
 }

@@ -15,6 +15,7 @@
 !/transfers.js
 !/treasury.js
 !/expenses.js
+!/export.js
 !/suppliers.js
 !/reports.js
 !/payroll.js
