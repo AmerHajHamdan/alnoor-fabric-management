@@ -109,7 +109,7 @@ const BACKUP_TABLES = {
   companies: 'id', shops: 'id', warehouses: 'id', shop_receipts: 'shop_id', company_memberships: 'user_id', employee_profiles: 'user_id', shop_memberships: 'shop_id,user_id', employee_salaries: 'id', payroll_entries: 'id',
   product_categories: 'id', products: 'id', product_variants: 'id', product_costs: 'product_id', stock_levels: 'warehouse_id,variant_id', stock_movements: 'id', marketers: 'id', customers: 'id', invoices: 'id', invoice_lines: 'id', invoice_line_costs: 'invoice_line_id', customer_payments: 'id', customer_deposits: 'id',
   return_requests: 'id', return_lines: 'id', cash_sessions: 'id', cash_session_members: 'session_id,user_id', expense_categories: 'id', expenses: 'id', stock_transfers: 'id', stock_transfer_lines: 'id', intershop_cash_settlements: 'id',
-  suppliers: 'id', supplier_bills: 'id', supplier_bill_payments: 'id', treasury_entries: 'id', audit_events: 'id'
+  suppliers: 'id', supplier_bills: 'id', supplier_bill_payments: 'id', shop_expenses: 'id', treasury_entries: 'id', audit_events: 'id'
 };
 
 // The first sheets are for reading; the rest hold every column, for rebuilding the system if it is ever lost.
@@ -189,4 +189,4 @@ async function lastBackup() {
 }
 const BACKUP_DAYS = 7;
 
-window.alnoorPages = { 'سجل التغييرات': () => window.renderChangeLog(), 'نسخة من البيانات': () => window.renderBackup() };
+window.alnoorPages = { ...window.alnoorPages, 'سجل التغييرات': () => window.renderChangeLog(), 'نسخة من البيانات': () => window.renderBackup() };

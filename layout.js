@@ -1,11 +1,11 @@
 // ---- Menu: one list of screens, shown on top on a computer and at the bottom on a phone ----
 // Only what the employee can use is listed. This is for clarity; the database still decides every action.
 const MENU_ROLES = {
-  shop_manager: code => !['payroll.view', 'payroll.edit', 'treasury.manage', 'profit.view', 'users.manage'].includes(code),
+  shop_manager: code => !['treasury.manage', 'profit.view', 'users.manage'].includes(code),
+  assistant_manager: code => !['payroll.view', 'payroll.edit', 'treasury.view', 'treasury.manage', 'profit.view', 'users.manage'].includes(code),
   accountant: code => ['supplier.manage', 'expense.manage', 'reports.view'].includes(code),
   cashier: code => ['pos.sell', 'sale.discount', 'invoice.collect', 'cash.open', 'cash.close', 'expense.create', 'return.request'].includes(code)
 };
-MENU_ROLES.assistant_manager = MENU_ROLES.shop_manager;
 // page = its data-page name, needs = any one of these permissions, short = its name when it stands alone.
 const MENU_PAGES = [
   { page: 'الرئيسية', icon: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6', needs: ['reports.view'] },
@@ -15,8 +15,9 @@ const MENU_PAGES = [
   { page: 'التقارير', icon: 'M5 20V10M12 20V4M19 20v-7', needs: ['reports.view'] },
   { page: 'المخزون والأصناف', name: 'الأصناف والكميات', short: 'المخزون', about: 'الأسعار والألوان وما في كل مخزن', group: 'المخزون', needs: ['inventory.adjust', 'reports.view'] },
   { page: 'التحويلات', about: 'إرسال البضاعة بين المحلات واستلامها', group: 'المخزون', needs: ['inventory.transfer'] },
-  { page: 'الصندوق والمصاريف', short: 'الصندوق', icon: 'M3 8h18v12H3zM7 8V4h10v4M10 14h4', about: 'فتح الدرج وإقفاله وتسجيل المصاريف', group: 'المال', needs: ['cash.open', 'cash.close', 'expense.create', 'expense.manage'] },
-  { page: 'الخزينة', name: 'خزينة المحل', about: 'الكاش والبنك في كل محل', group: 'المال', needs: ['treasury.manage'] },
+  { page: 'الصندوق والمصاريف', short: 'الصندوق', icon: 'M3 8h18v12H3zM7 8V4h10v4M10 14h4', about: 'فتح الدرج وإقفاله والمصروف اليومي', group: 'المال', needs: ['cash.open', 'cash.close', 'expense.create', 'expense.manage'] },
+  { page: 'الخزينة', name: 'خزينة المحل', about: 'الكاش والبنك في كل محل', group: 'المال', needs: ['treasury.view', 'treasury.manage'] },
+  { page: 'المصاريف', about: 'لوجستية وإيجارات وخدمات من الخزينة', group: 'المال', needs: ['treasury.view', 'treasury.manage'] },
   { page: 'الموردون', about: 'فواتيرهم ودفعاتهم', group: 'المال', needs: ['supplier.manage'] },
   { page: 'الموظفون والرواتب', name: 'الموظفون', about: 'الحسابات والصلاحيات', group: 'الموظفون', needs: ['users.manage'] },
   { page: 'الرواتب', about: 'الراتب والسلف والدفعات', group: 'الموظفون', needs: ['payroll.view'] },
@@ -36,6 +37,7 @@ const MENU_TILES = [
   ['التحويلات', 'stock', 'M4 8h14l-3-3M20 16H6l3 3'],
   ['الموردون', 'money', 'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM17 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z'],
   ['الخزينة', 'money', 'M4 4h16v15H4zM12 8.5a3 3 0 100 6 3 3 0 000-6zM7 19v2M17 19v2'],
+  ['المصاريف', 'money', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM12 7v6M9.5 10.5L12 13l2.5-2.5'],
   ['التقارير', 'people'],
   ['الموظفون والرواتب', 'people', 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 010 6.5M18 14.5c2 .8 3.5 2.8 3.5 5.5'],
   ['الرواتب', 'people', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 9v.01M18 15v.01'],

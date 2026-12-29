@@ -14,6 +14,7 @@
 !/sales.js
 !/transfers.js
 !/treasury.js
+!/expenses.js
 !/suppliers.js
 !/reports.js
 !/payroll.js
@@ -49,6 +50,7 @@
 !/supabase-022-short-employee-codes.sql
 !/supabase-023-sell-below-zero.sql
 !/supabase-024-item-categories.sql
+!/supabase-025-shop-expenses.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
