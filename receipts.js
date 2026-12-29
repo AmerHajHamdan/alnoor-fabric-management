@@ -123,7 +123,7 @@ const receiptFoot = settings => [
 // Read fresh each time, so a reprint shows what has been collected or returned since.
 async function loadReceipt(invoiceId, paymentId) {
   const [{ data: invoice, error }, lines, payments, staff] = await Promise.all([
-    db.from('invoices').select('id,shop_id,kind,invoice_number,customer_id,created_by,created_at,subtotal_lyd,discount_lyd,total_lyd,returned_lyd,refunded_lyd').eq('id', invoiceId).single(),
+    db.from('invoices').select('id,shop_id,kind,invoice_number,customer_id,created_by,created_at,subtotal_lyd,discount_lyd,total_lyd,returned_lyd,refunded_lyd,note').eq('id', invoiceId).single(),
     fetchAllRows(() => db.from('invoice_lines').select('id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity,unit_price_lyd,line_total_lyd').eq('invoice_id', invoiceId).order('product_code_snapshot').order('color_code_snapshot').order('id')),
     fetchAllRows(() => db.from('customer_payments').select('id,received_by,created_at,amount_lyd,method,discount_lyd').eq('invoice_id', invoiceId).order('created_at').order('id')),
     loadStaff()
@@ -155,6 +155,7 @@ async function loadReceipt(invoiceId, paymentId) {
   ] : [
     ...receiptHead(settings, shopName, `فاتورة بيع ${ltrText(invoice.invoice_number)}`),
     { text: `التاريخ: ${receiptTime(invoice.created_at)}` }, ...customerLine, { text: `البائع: ${staffName(staff, invoice.created_by)}` },
+    ...(invoice.note ? [{ text: `ملاحظة: ${invoice.note}`, bold: true }] : []),
     { rule: true },
     ...lines.flatMap(line => [
       { text: `${ltrText(line.product_code_snapshot)} - ${line.product_name_snapshot} · ${ltrText(line.color_code_snapshot)} ${line.color_name_snapshot || ''}`, bold: true },
@@ -173,6 +174,35 @@ async function loadReceipt(invoiceId, paymentId) {
   ];
   return { canvas: drawReceipt(rows), ip: settings.printer_ip };
 }
+
+// For whoever cuts the order: the customer, the goods and the quantities, in large letters and without any price.
+async function loadCutTicket(invoiceId) {
+  const [{ data: invoice, error }, lines] = await Promise.all([
+    db.from('invoices').select('shop_id,invoice_number,created_at,note,customers(name)').eq('id', invoiceId).single(),
+    fetchAllRows(() => db.from('invoice_lines').select('id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity').eq('invoice_id', invoiceId).order('product_code_snapshot').order('color_code_snapshot').order('id'))
+  ]);
+  if (error) throw error;
+  const settings = await loadReceiptSettings(invoice.shop_id);
+  return { ip: settings.printer_ip, canvas: drawReceipt([
+    { text: 'تذكرة قص', size: 34, bold: true, center: true },
+    { text: `${ltrText(invoice.invoice_number)} · ${receiptTime(invoice.created_at)}`, center: true },
+    { rule: true },
+    { text: invoice.customers?.name || 'زبون نقدي', size: 38, bold: true, center: true },
+    ...(invoice.note ? [{ text: `ملاحظة: ${invoice.note}`, size: 28, bold: true }] : []),
+    { rule: true },
+    ...lines.flatMap(line => {
+      const name = line.product_name_snapshot === line.product_code_snapshot ? '' : ` ${line.product_name_snapshot}`;
+      const colour = line.color_name_snapshot && line.color_name_snapshot !== `اللون ${line.color_code_snapshot}` ? ` ${line.color_name_snapshot}` : '';
+      return [
+        { text: `${ltrText(line.product_code_snapshot)}${name}`, size: 30, bold: true },
+        { label: `اللون ${ltrText(line.color_code_snapshot)}${colour}`, value: `${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]}`, size: 34, bold: true },
+        { rule: true }
+      ];
+    }),
+    { text: `عدد الألوان: ${lines.length}`, size: 26, center: true }
+  ]) };
+}
+const printCutTicket = (opener, invoiceId) => window.printReceipt(opener, null, null, null, () => loadCutTicket(invoiceId));
 
 // The customer's proof of money left with the shop, or handed back.
 async function loadDepositReceipt(depositId) {

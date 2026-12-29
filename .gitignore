@@ -55,6 +55,7 @@
 !/supabase-025-shop-expenses.sql
 !/supabase-026-employee-details.sql
 !/supabase-027-customer-from-sale.sql
+!/supabase-028-invoice-note.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
