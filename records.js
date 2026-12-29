@@ -2,14 +2,14 @@
 const LOG_KINDS = {
   prices: ['الأصناف والأسعار', ['product_categories.insert', 'product_categories.update', 'products.insert', 'products.update', 'product_variants.insert', 'product_variants.update', 'product_costs.update']],
   customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'marketers.update']],
-  employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset']],
+  employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'employee_details.insert', 'employee_details.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset']],
   shops: ['المحلات والمخازن', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update']],
   backup: ['نسخ البيانات', ['backup.download']]
 };
 const LOG_TITLES = {
   'product_categories.insert': 'أُضيف تصنيف', 'product_categories.update': 'عُدّل تصنيف', 'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
   'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق',
-  'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف',
+  'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'employee_details.insert': 'أُضيفت بيانات موظف', 'employee_details.update': 'عُدّلت بيانات موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف',
   'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات'
 };
 const LOG_FIELDS = {
@@ -106,7 +106,7 @@ const dateTimeText = value => new Date(value).toLocaleString('en-GB', { timeZone
 // ---- A copy of the data ----
 // Every table with its key, so nothing is skipped between pages. Passwords and pictures are not in tables and are not here.
 const BACKUP_TABLES = {
-  companies: 'id', shops: 'id', warehouses: 'id', shop_receipts: 'shop_id', company_memberships: 'user_id', employee_profiles: 'user_id', shop_memberships: 'shop_id,user_id', employee_salaries: 'id', payroll_entries: 'id',
+  companies: 'id', shops: 'id', warehouses: 'id', shop_receipts: 'shop_id', company_memberships: 'user_id', employee_profiles: 'user_id', employee_details: 'user_id', shop_memberships: 'shop_id,user_id', employee_salaries: 'id', payroll_entries: 'id',
   product_categories: 'id', products: 'id', product_variants: 'id', product_costs: 'product_id', stock_levels: 'warehouse_id,variant_id', stock_movements: 'id', marketers: 'id', customers: 'id', invoices: 'id', invoice_lines: 'id', invoice_line_costs: 'invoice_line_id', customer_payments: 'id', customer_deposits: 'id',
   return_requests: 'id', return_lines: 'id', cash_sessions: 'id', cash_session_members: 'session_id,user_id', expense_categories: 'id', expenses: 'id', stock_transfers: 'id', stock_transfer_lines: 'id', intershop_cash_settlements: 'id',
   suppliers: 'id', supplier_bills: 'id', supplier_bill_payments: 'id', shop_expenses: 'id', treasury_entries: 'id', audit_events: 'id'

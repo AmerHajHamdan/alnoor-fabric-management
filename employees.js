@@ -23,6 +23,35 @@ async function callEmployeeFunction(body) {
   return data;
 }
 
+// Private pictures: each opens through a link that lasts an hour.
+const employeeImages = () => db.storage.from('employee-images');
+const employeePicture = employee => employee.picture ? `<img src="${escapeLiveText(employee.picture)}" alt="" onerror="this.remove()">` : '';
+
+async function loadEmployeeDetails(companyId) {
+  const rows = await fetchAllRows(() => db.from('employee_details').select('user_id,phone,notes,image_path').eq('company_id', companyId).order('user_id'));
+  const paths = rows.map(row => row.image_path).filter(Boolean);
+  // Without the links the page still works, showing first letters.
+  const links = paths.length ? await employeeImages().createSignedUrls(paths, 3600).then(({ data }) => new Map((data || []).map(row => [row.path, row.signedUrl])), () => new Map()) : new Map();
+  return new Map(rows.map(row => [row.user_id, { ...row, picture: links.get(row.image_path) }]));
+}
+
+async function saveEmployeePicture(employee, file) {
+  let path = null;
+  if (file) {
+    const blob = await shrinkPicture(file);
+    path = `${employee.user_id}/${crypto.randomUUID()}.jpg`;
+    const { error } = await employeeImages().upload(path, blob, { contentType: 'image/jpeg' });
+    if (error) throw new Error('تعذر رفع الصورة. تحقق من الإنترنت ثم اخترها مرة أخرى.');
+  }
+  const { error } = await db.rpc('set_employee_image', { p_user_id: employee.user_id, p_path: path });
+  if (error) {
+    // After a lost reply the picture may be in use, so only a clear refusal removes it.
+    if (path && error.code) await employeeImages().remove([path]);
+    throw error;
+  }
+  if (employee.image_path) await employeeImages().remove([employee.image_path]);
+}
+
 window.renderEmployees = async function () {
   const request = ++employeeRequest;
   const page = document.querySelector('.page');
@@ -34,12 +63,13 @@ window.renderEmployees = async function () {
   }
   page.innerHTML = '<div class="pos-head"><div><h1>الموظفون</h1><p>حسابات الدخول والمحلات والصلاحيات</p></div><div class="profile-actions"><button class="primary-btn" id="employee-add">إضافة موظف</button></div></div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>قائمة الموظفين</h2><span class="subtle" id="employee-count">جارٍ التحميل…</span></div></div><div class="customer-list" id="employee-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="employee-title">ملف الموظف</h2></div><div class="hint" id="employee-message" role="status" hidden></div><div id="employee-panel" class="subtle">اختر موظفًا أو أضف موظفًا جديدًا.</div></section></div>';
   try {
-    const [rows, memberships] = await Promise.all([
+    const [rows, memberships, details] = await Promise.all([
       fetchAllRows(() => db.from('employee_profiles').select('user_id,employee_code,full_name,active').eq('company_id', context.companyId).order('full_name').order('user_id')),
-      fetchAllRows(() => db.from('shop_memberships').select('shop_id,user_id,role,active,permission_overrides').order('shop_id').order('user_id'))
+      fetchAllRows(() => db.from('shop_memberships').select('shop_id,user_id,role,active,permission_overrides').order('shop_id').order('user_id')),
+      loadEmployeeDetails(context.companyId)
     ]);
     if (request !== employeeRequest || !document.getElementById('employee-list')) return;
-    Object.assign(employeeState, { rows, memberships });
+    Object.assign(employeeState, { rows: rows.map(row => ({ ...row, ...details.get(row.user_id) })), memberships });
   } catch (error) {
     if (request !== employeeRequest || !document.getElementById('employee-list')) return;
     document.getElementById('employee-count').textContent = 'تعذر تحميل الموظفين.';
@@ -68,7 +98,7 @@ function drawEmployeeList() {
   const list = document.getElementById('employee-list');
   list.innerHTML = employeeState.rows.map(employee => {
     const places = employeeMemberships(employee.user_id).filter(row => row.active).map(row => `${shopName(row.shop_id)} (${EMPLOYEE_ROLES[row.role] || row.role})`).join('، ');
-    return `<button class="customer-row ${employee.user_id === employeeState.selectedId ? 'selected' : ''}" data-employee="${employee.user_id}"><span class="customer-avatar">${escapeLiveText(employee.full_name.slice(0, 1))}</span><span class="customer-row-info"><b>${escapeLiveText(employee.full_name)}</b><small>رقم ${escapeLiveText(employee.employee_code)} · ${escapeLiveText(places || 'بلا محل')}</small></span><span class="status ${employee.active ? '' : 'due'}">${employee.active ? 'نشط' : 'موقوف'}</span></button>`;
+    return `<button class="customer-row ${employee.user_id === employeeState.selectedId ? 'selected' : ''}" data-employee="${employee.user_id}"><span class="customer-avatar">${escapeLiveText(employee.full_name.slice(0, 1))}${employeePicture(employee)}</span><span class="customer-row-info"><b>${escapeLiveText(employee.full_name)}</b><small>رقم ${escapeLiveText(employee.employee_code)} · ${escapeLiveText(places || 'بلا محل')}</small></span><span class="status ${employee.active ? '' : 'due'}">${employee.active ? 'نشط' : 'موقوف'}</span></button>`;
   }).join('') || '<div class="empty-cart">لا يوجد موظفون بعد.</div>';
   list.querySelectorAll('[data-employee]').forEach(button => button.onclick = () => drawEmployeeProfile(button.dataset.employee));
 }
@@ -120,11 +150,38 @@ function drawEmployeeProfile(userId) {
   const memberships = employeeMemberships(userId);
   const shops = window.AlnoorDemo.shops.filter(shop => shop.active || memberships.some(row => row.shop_id === shop.id));
   document.getElementById('employee-title').textContent = employee.full_name;
-  document.getElementById('employee-panel').innerHTML = `<div class="profile-details"><div><small>رقم الموظف</small><b>${escapeLiveText(employee.employee_code)}</b></div><div><small>الحالة</small><b>${employee.active ? 'نشط' : 'موقوف عن الدخول'}</b></div></div><div class="profile-actions"><button class="secondary-btn" id="employee-toggle">${employee.active ? 'إيقاف الموظف' : 'إعادة التفعيل'}</button></div><h3 style="margin:18px 0 0">المحل والصلاحيات</h3><div class="field"><label for="access-shop">المحل</label><select id="access-shop">${shops.map(shop => `<option value="${shop.id}">${escapeLiveText(shop.name)}${memberships.some(row => row.shop_id === shop.id && row.active) ? ' ✓' : ''}</option>`).join('')}</select></div><div id="access-form"></div><h3 style="margin:18px 0 0">إعادة ضبط الرمز</h3><div class="field">${pinField('employee-new-pin')}</div><button class="secondary-btn" id="employee-reset">تعيين رمز مؤقت</button>`;
+  document.getElementById('employee-panel').innerHTML = `<div class="product-picture"><span class="pic">${employee.image_path ? '' : 'بلا صورة'}${employeePicture(employee)}</span><div><label class="picture-pick"><input type="file" accept="image/*" id="employee-picture">${employee.image_path ? 'تغيير الصورة' : 'إضافة صورة'}</label>${employee.image_path ? '<button class="sale-link" id="employee-picture-delete">حذف الصورة</button>' : ''}</div></div><div class="customer-form"><div class="field"><label for="employee-edit-name">الاسم</label><input id="employee-edit-name" maxlength="120" value="${escapeLiveText(employee.full_name)}"></div><div class="field"><label for="employee-edit-phone">الهاتف</label><input id="employee-edit-phone" type="tel" dir="ltr" maxlength="60" value="${escapeLiveText(employee.phone || '')}"></div><div class="field wide"><label for="employee-edit-notes">ملاحظات</label><textarea id="employee-edit-notes" rows="2" maxlength="1000" placeholder="مثال: العنوان أو تاريخ بدء العمل">${escapeLiveText(employee.notes || '')}</textarea></div></div><button class="primary-btn" id="employee-details-save">حفظ البيانات</button><div class="subtle">الهاتف والملاحظات والصورة تراها الإدارة فقط.</div><div class="profile-details"><div><small>رقم الموظف</small><b>${escapeLiveText(employee.employee_code)}</b></div><div><small>الحالة</small><b>${employee.active ? 'نشط' : 'موقوف عن الدخول'}</b></div></div><div class="profile-actions"><button class="secondary-btn" id="employee-toggle">${employee.active ? 'إيقاف الموظف' : 'إعادة التفعيل'}</button></div><h3 style="margin:18px 0 0">المحل والصلاحيات</h3><div class="field"><label for="access-shop">المحل</label><select id="access-shop">${shops.map(shop => `<option value="${shop.id}">${escapeLiveText(shop.name)}${memberships.some(row => row.shop_id === shop.id && row.active) ? ' ✓' : ''}</option>`).join('')}</select></div><div id="access-form"></div><h3 style="margin:18px 0 0">إعادة ضبط الرمز</h3><div class="field">${pinField('employee-new-pin')}</div><button class="secondary-btn" id="employee-reset">تعيين رمز مؤقت</button>`;
   const shopSelect = document.getElementById('access-shop');
   shopSelect.value = memberships.find(row => row.active)?.shop_id || shops[0]?.id || '';
   shopSelect.onchange = () => drawEmployeeAccess(employee, shopSelect.value);
   if (shopSelect.value) drawEmployeeAccess(employee, shopSelect.value);
+
+  const typed = () => { const text = id => document.getElementById(id).value.trim(); return { p_user_id: userId, p_name: text('employee-edit-name'), p_phone: text('employee-edit-phone'), p_notes: text('employee-edit-notes') }; };
+  const saveDetails = async values => { const { error } = await db.rpc('save_employee_details', values); if (error) throw error; };
+  document.getElementById('employee-details-save').onclick = event => {
+    const values = typed();
+    if (!values.p_name) return showEmployeeMessage('اكتب اسم الموظف.');
+    runEmployeeAction(event.currentTarget, () => saveDetails(values), 'حُفظت بيانات الموظف.');
+  };
+  const picture = document.getElementById('employee-picture');
+  picture.onchange = () => {
+    const file = picture.files[0];
+    if (!file) return;
+    picture.parentElement.classList.add('busy');
+    showEmployeeMessage('جارٍ حفظ الصورة…');
+    runEmployeeAction(picture, async () => {
+      // The page is drawn again afterwards, so what was typed is saved with the picture.
+      const values = typed();
+      if (values.p_name && (values.p_name !== employee.full_name || values.p_phone !== (employee.phone || '') || values.p_notes !== (employee.notes || ''))) await saveDetails(values);
+      await saveEmployeePicture(employee, file);
+    }, 'حُفظت الصورة.').finally(() => { picture.value = ''; picture.parentElement?.classList.remove('busy'); });
+  };
+  const removal = document.getElementById('employee-picture-delete');
+  let confirmed = false;
+  if (removal) removal.onclick = () => {
+    if (!confirmed) { confirmed = true; removal.textContent = 'اضغط مرة أخرى لحذف الصورة'; return; }
+    runEmployeeAction(removal, () => saveEmployeePicture(employee, null), 'حُذفت الصورة.');
+  };
 
   document.getElementById('employee-toggle').onclick = event => {
     if (employee.active && !window.confirm(`إيقاف ${employee.full_name}؟ سيفقد الوصول إلى كل المحلات فورًا، ويمكن إعادة تفعيله لاحقًا.`)) return;

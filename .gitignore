@@ -51,6 +51,7 @@
 !/supabase-023-sell-below-zero.sql
 !/supabase-024-item-categories.sql
 !/supabase-025-shop-expenses.sql
+!/supabase-026-employee-details.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
