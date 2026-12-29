@@ -65,7 +65,7 @@ function showSaleCustomers(openId = '') {
     let invoices, payments, marketers;
     try {
       [invoices, marketers] = await Promise.all([
-        fetchAllRows(() => db.from('invoices').select('id,kind,invoice_number,sale_date,created_at,total_lyd,returned_lyd,refunded_lyd,note').eq('customer_id', id).eq('state', 'posted').order('created_at', { ascending: false }).order('id')),
+        fetchAllRows(() => db.from('invoices').select('id,kind,invoice_number,sale_date,created_at,total_lyd,returned_lyd,refunded_lyd').eq('customer_id', id).eq('state', 'posted').order('created_at', { ascending: false }).order('id')),
         loadMarketers(),
         refreshMoney()
       ]);
@@ -112,9 +112,8 @@ function showSaleCustomers(openId = '') {
     }
     if (!body.isConnected) return;
     const tile = (label, value) => `<div class="cash-tile"><small>${label}</small><b>${moneyText(value)}</b></div>`;
-    body.innerHTML = `<p class="sale-note">${timeText(invoice.created_at)}${invoice.kind === 'opening' ? ' · دين من قبل هذا النظام' : ''}${invoice.note ? `<br>ملاحظة: ${escapeLiveText(invoice.note)}` : ''}</p><div class="cash-totals three">${tile('الإجمالي', invoice.total)}${toCents(invoice.returned_lyd) ? tile('المرتجع', toCents(invoice.returned_lyd)) : ''}${tile('المتبقي', Math.max(0, invoice.due))}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}</div><div id="customer-view-pay"></div><div class="customer-view-actions">${invoice.kind === 'opening' ? '' : '<button class="sale-plain" id="customer-view-print">طباعة الإيصال</button><button class="sale-plain" id="customer-view-ticket">تذكرة القص</button>'}<button class="sale-plain" id="customer-view-invoice">المرتجع والخصم</button></div>`;
+    body.innerHTML = `<p class="sale-note">${timeText(invoice.created_at)}${invoice.kind === 'opening' ? ' · دين من قبل هذا النظام' : ''}</p><div class="cash-totals three">${tile('الإجمالي', invoice.total)}${toCents(invoice.returned_lyd) ? tile('المرتجع', toCents(invoice.returned_lyd)) : ''}${tile('المتبقي', Math.max(0, invoice.due))}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}</div><div id="customer-view-pay"></div><div class="customer-view-actions">${invoice.kind === 'opening' ? '' : '<button class="sale-plain" id="customer-view-print">طباعة الإيصال</button>'}<button class="sale-plain" id="customer-view-invoice">المرتجع والخصم</button></div>`;
     body.querySelector('#customer-view-print')?.addEventListener('click', event => window.printReceipt(event.currentTarget, invoice.id));
-    body.querySelector('#customer-view-ticket')?.addEventListener('click', event => printCutTicket(event.currentTarget, invoice.id));
     body.querySelector('#customer-view-invoice').onclick = () => { view.close(); Object.assign(invoiceState, { selectedId: invoice.id, filter: 'all' }); document.getElementById('branch').value = shop.id; openNavPage('الفواتير'); showDetail(true); };
     if (invoice.due > 0) payBox(body.querySelector('#customer-view-pay'), customer, invoice.due, invoice, 1);
   };
