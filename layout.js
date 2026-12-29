@@ -1,4 +1,4 @@
-// ---- Menu: one list of screens, shown on top on a computer and at the bottom on a phone ----
+// ---- Screens: one list, opened from the screen of icons ----
 // Only what the employee can use is listed. This is for clarity; the database still decides every action.
 const MENU_ROLES = {
   shop_manager: code => !['treasury.manage', 'profit.view', 'users.manage'].includes(code),
@@ -6,28 +6,27 @@ const MENU_ROLES = {
   accountant: code => ['supplier.manage', 'expense.manage', 'reports.view'].includes(code),
   cashier: code => ['pos.sell', 'sale.discount', 'invoice.collect', 'cash.open', 'cash.close', 'expense.create', 'return.request'].includes(code)
 };
-// page = its data-page name, needs = any one of these permissions, short = its name when it stands alone.
+// page = its data-page name, needs = any one of these permissions, short = its name on the icon.
 const MENU_PAGES = [
-  { page: 'الرئيسية', icon: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6', needs: ['reports.view'] },
-  { page: 'نقطة البيع', name: 'البيع', icon: 'M4 7h16l-1.5 9h-13zM8 20h.01M16 20h.01', needs: ['pos.sell'] },
+  { page: 'الرئيسية', needs: ['reports.view'] },
+  { page: 'نقطة البيع', name: 'البيع', needs: ['pos.sell'] },
   { page: 'الفواتير', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', needs: ['pos.sell', 'invoice.collect', 'return.request', 'reports.view'] },
-  { page: 'العملاء', icon: 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.5-7 8-7s8 3 8 7', needs: ['pos.sell', 'invoice.collect', 'customer.manage'], later: true },
+  { page: 'العملاء', icon: 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.5-7 8-7s8 3 8 7', needs: ['pos.sell', 'invoice.collect', 'customer.manage'] },
   { page: 'التقارير', icon: 'M5 20V10M12 20V4M19 20v-7', needs: ['reports.view'] },
-  { page: 'المخزون والأصناف', name: 'الأصناف والكميات', short: 'المخزون', about: 'الأسعار والألوان وما في كل مخزن', group: 'المخزون', needs: ['inventory.adjust', 'reports.view'] },
-  { page: 'التحويلات', about: 'إرسال البضاعة بين المحلات واستلامها', group: 'المخزون', needs: ['inventory.transfer'] },
-  { page: 'الصندوق والمصاريف', short: 'الصندوق', icon: 'M3 8h18v12H3zM7 8V4h10v4M10 14h4', about: 'فتح الدرج وإقفاله والمصروف اليومي', group: 'المال', needs: ['cash.open', 'cash.close', 'expense.create', 'expense.manage'] },
-  { page: 'الخزينة', name: 'خزينة المحل', about: 'الكاش والبنك في كل محل', group: 'المال', needs: ['treasury.view', 'treasury.manage'] },
-  { page: 'المصاريف', about: 'لوجستية وإيجارات وخدمات من الخزينة', group: 'المال', needs: ['treasury.view', 'treasury.manage'] },
-  { page: 'الموردون', about: 'فواتيرهم ودفعاتهم', group: 'المال', needs: ['supplier.manage'] },
-  { page: 'الموظفون والرواتب', name: 'الموظفون', about: 'الحسابات والصلاحيات', group: 'الموظفون', needs: ['users.manage'] },
-  { page: 'الرواتب', about: 'الراتب والسلف والدفعات', group: 'الموظفون', needs: ['payroll.view'] },
-  { page: 'الإيصالات والطباعة', about: 'بيانات الإيصال وعنوان الطابعة', group: 'الإعدادات', needs: ['shop.settings'] },
-  { page: 'الفروع والمخازن', name: 'المحلات والمخازن', about: 'محلات الشركة ومخازنها', group: 'الإعدادات', needs: ['users.manage'] },
-  { page: 'سجل التغييرات', about: 'من غيّر الأسعار والصلاحيات ومتى', group: 'الإعدادات', needs: ['users.manage'] },
-  { page: 'نسخة من البيانات', about: 'تنزيل كل البيانات في ملف Excel', group: 'الإعدادات', needs: ['users.manage'] }
+  { page: 'المخزون والأصناف', name: 'الأصناف والكميات', short: 'المخزون', needs: ['inventory.adjust', 'reports.view'] },
+  { page: 'التحويلات', needs: ['inventory.transfer'] },
+  { page: 'الصندوق والمصاريف', short: 'الصندوق', icon: 'M3 8h18v12H3zM7 8V4h10v4M10 14h4', needs: ['cash.open', 'cash.close', 'expense.create', 'expense.manage'] },
+  { page: 'الخزينة', name: 'خزينة المحل', needs: ['treasury.view', 'treasury.manage'] },
+  { page: 'المصاريف', needs: ['treasury.view', 'treasury.manage'] },
+  { page: 'الموردون', needs: ['supplier.manage'] },
+  { page: 'الموظفون والرواتب', name: 'الموظفون', needs: ['users.manage'] },
+  { page: 'الرواتب', needs: ['payroll.view'] },
+  { page: 'الإيصالات والطباعة', needs: ['shop.settings'] },
+  { page: 'الفروع والمخازن', name: 'المحلات والمخازن', needs: ['users.manage'] },
+  { page: 'سجل التغييرات', needs: ['users.manage'] },
+  { page: 'نسخة من البيانات', needs: ['users.manage'] }
 ];
-const MENU_MORE = 'M4 6h16M4 12h16M4 18h16';
-// The screen of icons: page, colour group, and its drawing where the menu has none.
+// The screen of icons: page, colour group, and its drawing where the list above has none.
 const MENU_TILES = [
   ['نقطة البيع', 'sell', 'M3 4h2l2.4 11h10.2L20 8H6.2M9 20h.01M17 20h.01'],
   ['الفواتير', 'sell'],
@@ -46,10 +45,6 @@ const MENU_TILES = [
   ['سجل التغييرات', 'other', 'M12 7v5l3 2M4 12a8 8 0 108-8 8 8 0 00-7 4M4 4v4h4'],
   ['نسخة من البيانات', 'other', 'M12 3v11M8 10l4 4 4-4M4 17v4h16v-4']
 ];
-const MENU_STYLE_KEY = 'alnoor-menu';
-// Icons, unless this device was set back to the menu on top.
-let iconMenu = true;
-try { iconMenu = localStorage.getItem(MENU_STYLE_KEY) !== 'bar'; } catch { /* icons */ }
 let menuCan = () => true;
 let menuPages = [];
 
@@ -66,48 +61,11 @@ const menuIcon = (path, size = 24) => `<svg width="${size}" height="${size}" vie
 
 function drawMenu() {
   menuPages = MENU_PAGES.filter(item => item.needs.some(menuCan));
-  document.body.classList.toggle('icon-menu', iconMenu);
-  const nameOf = item => item.name || item.page;
-  const groups = [...new Set(menuPages.filter(item => item.group).map(item => item.group))].map(name => ({ name, items: menuPages.filter(item => item.group === name) }));
-  const alone = item => !item.group || groups.find(group => group.name === item.group).items.length === 1;
-  const single = item => `<button type="button" data-page="${item.page}">${alone(item) && item.short || nameOf(item)}</button>`;
-  const inside = item => `<button type="button" data-page="${item.page}"><b>${nameOf(item)}</b><small>${item.about}</small></button>`;
+  // Never shown: app.js opens a screen when its button here is pressed (openNavPage).
   const nav = document.querySelector('.nav');
-  nav.innerHTML = menuPages.filter(item => !item.group).map(single).join('') + groups.map(group => group.items.length === 1 ? single(group.items[0])
-    : `<div class="nav-group"><button type="button" class="nav-toggle" aria-expanded="false">${group.name}<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button><div class="nav-panel" hidden>${group.items.map(inside).join('')}</div></div>`).join('');
-
-  // A phone shows up to five screens; with more, the last place opens the rest.
-  const ready = menuPages.filter(item => item.icon);
-  const all = menuPages.length <= 5 && ready.length === menuPages.length;
-  const first = all ? menuPages : ready.filter(item => !item.later).slice(0, 4);
-  const rest = menuPages.filter(item => !first.includes(item));
-  const tab = (attribute, icon, name) => `<button type="button" ${attribute}>${menuIcon(icon)}<span>${name}</span></button>`;
-  const bar = document.getElementById('tabbar');
-  bar.innerHTML = first.map(item => tab(`data-go="${item.page}"`, item.icon, item.short || nameOf(item))).join('') + (rest.length ? tab('id="more-toggle" aria-expanded="false"', MENU_MORE, 'المزيد') : '');
-  const sheet = document.getElementById('more-sheet');
-  const part = (title, items) => items.length ? `<section>${title ? `<h2>${title}</h2>` : ''}<div>${items.map(item => `<button type="button" data-go="${item.page}">${nameOf(item)}</button>`).join('')}</div></section>` : '';
-  sheet.innerHTML = part('', rest.filter(item => !item.group)) + groups.map(group => part(group.name, group.items.filter(item => rest.includes(item)))).join('');
-  const more = open => { sheet.hidden = !open; document.getElementById('more-toggle')?.setAttribute('aria-expanded', open); };
-  const openGroup = chosen => nav.querySelectorAll('.nav-toggle').forEach(toggle => {
-    const open = toggle === chosen && toggle.nextElementSibling.hidden;
-    toggle.setAttribute('aria-expanded', open);
-    toggle.nextElementSibling.hidden = !open;
-  });
-  nav.onclick = event => {
-    const button = event.target.closest('button');
-    if (!button) return;
-    if (button.classList.contains('nav-toggle')) return openGroup(button);
-    openGroup();
-    more(false);
-    markPage(button.dataset.page);
-  };
-  nav.onkeydown = event => { if (event.key === 'Escape') openGroup(); };
-  document.onclick = event => { if (!event.target.closest('.nav-group')) openGroup(); if (!event.target.closest('.me')) document.querySelector('.me').open = false; };
-  for (const box of [bar, sheet]) box.onclick = event => {
-    const button = event.target.closest('button');
-    if (button?.id === 'more-toggle') more(sheet.hidden);
-    else if (button) openNavPage(button.dataset.go);
-  };
+  nav.innerHTML = menuPages.map(item => `<button type="button" data-page="${item.page}"></button>`).join('');
+  nav.onclick = event => { const button = event.target.closest('button'); if (button) markPage(button.dataset.page); };
+  document.onclick = event => { if (!event.target.closest('.me')) document.querySelector('.me').open = false; };
 }
 
 // On a phone the list and the chosen item take turns; on a computer both are visible and this changes nothing.
@@ -155,12 +113,6 @@ function markPage(page) {
   document.getElementById('page-name').textContent = page === 'الرئيسية' ? 'اليوم' : item ? item.short || item.name || item.page : '';
   document.body.classList.remove('detail-open');
   document.body.classList.toggle('pos-workspace', page === 'نقطة البيع');
-  document.querySelectorAll('.nav [data-page],#tabbar button').forEach(button => {
-    const on = button.dataset.page === page || button.dataset.go === page || (button.id === 'more-toggle' && !document.querySelector(`#tabbar [data-go="${page}"]`));
-    button.classList.toggle('active', on);
-    if (on) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
-  });
-  document.querySelectorAll('.nav-toggle').forEach(toggle => toggle.classList.toggle('active', Boolean(toggle.nextElementSibling.querySelector('.active'))));
   window.scrollTo(0, 0);
 }
 
@@ -172,22 +124,12 @@ function drawAccount() {
   document.getElementById('user-role').textContent = context.role === 'executive' ? 'الإدارة' : shops.map(shop => receiptShopName(shop.name)).join('، ');
   // Opened from its icon, the page has no browser button for this.
   document.getElementById('reload-app').onclick = () => window.location.reload();
-  const style = document.getElementById('menu-style');
-  style.textContent = iconMenu ? 'الرجوع إلى القائمة القديمة' : 'شاشة الأيقونات';
-  style.onclick = () => {
-    iconMenu = !iconMenu;
-    try { localStorage.setItem(MENU_STYLE_KEY, iconMenu ? 'icons' : 'bar'); } catch { /* until the page closes */ }
-    document.querySelector('.me').open = false;
-    document.body.classList.toggle('icon-menu', iconMenu);
-    drawAccount();
-    if (iconMenu) window.renderIconHome(); else openNavPage(menuPages[0]?.page);
-  };
   document.getElementById('sign-out').onclick = async () => { await db.auth.signOut({ scope: 'local' }); window.location.reload(); };
   document.body.classList.toggle('one-shop', shops.length === 1);
 }
 
 // Whoever only sells starts at the sale; the icons are one touch away.
-window.openFirstPage = () => { if (iconMenu && menuPages.length && menuPages[0].page !== 'نقطة البيع') window.renderIconHome(); else if (menuPages.length) openNavPage(menuPages[0].page); else document.querySelector('.page').innerHTML = '<div class="empty-cart">لا توجد شاشات متاحة لحسابك. راجع الإدارة.</div>'; };
+window.openFirstPage = () => { if (menuPages.length && menuPages[0].page !== 'نقطة البيع') window.renderIconHome(); else if (menuPages.length) openNavPage(menuPages[0].page); else document.querySelector('.page').innerHTML = '<div class="empty-cart">لا توجد شاشات متاحة لحسابك. راجع الإدارة.</div>'; };
 
 // Safari on older iPads ignores touch-action for two fingers, so its own zoom gesture is stopped too.
 ['gesturestart', 'gesturechange'].forEach(name => document.addEventListener(name, event => event.preventDefault(), { passive: false }));

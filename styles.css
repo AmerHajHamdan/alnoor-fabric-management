@@ -42,23 +42,13 @@ body.auth-required .shell{display:none}.auth-gate{min-height:100vh;display:none;
 .receipt-box{width:min(440px,100%)}.receipt-preview{margin-top:12px}.receipt-preview canvas{display:block;width:100%;max-width:340px;margin:auto;border:1px solid #ddd3c8;background:#fff}.receipt-print{margin-inline-start:10px}.receipt-help{padding-inline-start:20px;line-height:1.9;font-size:16px}#receipt-paper{display:none}
 @media print{body>*:not(#receipt-paper){display:none!important}#receipt-paper{display:block}#receipt-paper img{display:block;width:72mm;margin:0 auto}}
 
-/* ---- Page frame: menu on top, or at the bottom on phones and upright tablets ---- */
+/* ---- Page frame ---- */
 body{font-family:"IBM Plex Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe UI",Tahoma,Arial,sans-serif}
 [hidden]{display:none!important}
 .shell{--top:64px;min-height:100vh}
 .top{position:sticky;top:0;z-index:5;min-height:var(--top);background:#612742;color:#fff;display:flex;align-items:center;gap:14px;padding:8px 24px}
 .test-copy .top{background:#0b5563}.test-copy .auth-gate{background:#d5e9ec}
 .logo{font-size:20px;white-space:nowrap}
-.nav{display:flex;gap:2px;margin-inline-end:auto}
-.nav>button,.nav-toggle{border:0;border-radius:10px;min-height:44px;padding:0 13px;background:transparent;color:#fff;font-size:16px;font-weight:600;white-space:nowrap}
-.nav-toggle{display:flex;align-items:center;gap:6px}
-.nav>button:hover,.nav-toggle:hover,.nav-toggle[aria-expanded=true]{background:#8a4a68}
-.nav>button.active,.nav-toggle.active{background:#f7f3ed;color:#612742}
-.nav-group{position:relative}
-.nav-panel{position:absolute;top:calc(100% + 8px);inset-inline-start:0;width:290px;background:#fff;border-radius:14px;padding:8px;box-shadow:0 18px 50px #20161c40}
-.nav-panel button{display:block;width:100%;border:0;border-radius:10px;background:#fff;color:#2f1c25;padding:11px 14px;text-align:start}
-.nav-panel button:hover,.nav-panel button.active{background:#f7f3ed}
-.nav-panel b{display:block;font-size:17px;color:#612742}.nav-panel small{font-size:14px;color:#5f5057}
 .top .branch{max-width:190px;min-height:44px;font-size:15px;margin-inline-start:auto}
 .one-shop .top .branch{display:none}
 .me{position:relative}.me summary{list-style:none;cursor:pointer}.me summary::-webkit-details-marker{display:none}
@@ -66,18 +56,11 @@ body{font-family:"IBM Plex Sans Arabic",-apple-system,BlinkMacSystemFont,"Segoe 
 .me>div{position:absolute;top:calc(100% + 8px);inset-inline-end:0;width:250px;background:#fff;color:#2f1c25;border-radius:14px;padding:16px;box-shadow:0 18px 50px #20161c40;display:grid;gap:4px;overflow-wrap:anywhere}
 .me b{font-size:17px}.me small{font-size:14px;color:#5f5057}.me button{min-height:44px;margin-top:10px;font-size:16px}
 .page{padding:26px 24px 40px;max-width:1500px;margin:0 auto}
-.top :focus-visible,#tabbar :focus-visible,.sale :focus-visible,.home :focus-visible{outline:3px solid #c98a3c;outline-offset:2px}
-#tabbar,#more-sheet{display:none}
-@media(max-width:1180px){.top{padding:8px 14px;gap:8px}.nav>button,.nav-toggle{padding:0 9px;font-size:15px}.logo{font-size:17px}.top .branch{max-width:130px}}
+.top :focus-visible,.sale :focus-visible,.home :focus-visible{outline:3px solid #c98a3c;outline-offset:2px}
+@media(max-width:1180px){.top{padding:8px 14px;gap:8px}.logo{font-size:17px}.top .branch{max-width:130px}}
 @media(max-width:1000px){
-.nav{display:none}.top{padding:8px 16px}.logo{font-size:20px}.top .branch{max-width:46vw}.one-shop .logo{margin-inline-end:auto}
-.page{padding:18px 16px 28px}.main{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
-#tabbar{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:#fff;border-top:1px solid #ddd0c4;padding:4px 6px calc(6px + env(safe-area-inset-bottom,0px))}
-#tabbar button{border:0;background:transparent;min-height:60px;padding:0;color:#6d5f65;font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-#tabbar button.active{color:#612742}#tabbar button.active svg{stroke-width:2.6}
-#more-sheet{position:fixed;inset:var(--top) 0 0;z-index:4;display:block;overflow:auto;background:#f7f3ed;padding:16px 16px 100px}
-#more-sheet h2{margin:14px 0 4px;font-size:16px;color:#612742}#more-sheet section>div{background:#fff;border-radius:14px;padding:0 16px}
-#more-sheet button{display:block;width:100%;border:0;border-bottom:1px solid #eee5dc;background:transparent;color:#2f1c25;min-height:56px;padding:0;text-align:start;font-size:17px;font-weight:500}#more-sheet button:last-child{border:0}
+.top{padding:8px 16px}.logo{font-size:20px}.top .branch{max-width:46vw}.one-shop .logo{margin-inline-end:auto}
+.page{padding:18px 16px 28px}
 }
 
 /* ---- The other screens: same type, controls and spacing ---- */
@@ -178,7 +161,7 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 }
 @media(min-width:701px) and (max-width:1000px) and (min-height:600px){
 .sale{grid-template-columns:minmax(0,1fr) 350px}#sale-list,#sale-colors{padding-top:16px}.sale-goods{--side:16px}
-.sale-cart,.sale-pay{padding:16px 0 14px}.sale-cart>*,.sale-pay>*{padding-inline:16px}.pos-workspace .main{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+.sale-cart,.sale-pay{padding:16px 0 14px}.sale-cart>*,.sale-pay>*{padding-inline:16px}
 }
 .sale-scroll{display:flex;flex-direction:column;gap:14px}.sale-cart .sale-scroll{gap:0}
 @media(max-width:560px){.sale-goods .sale-grid{gap:10px}#sale-products{display:block}#sale-products .sale-card{width:100%;min-height:74px;border-width:0 0 1px;border-radius:0;background:transparent;padding:10px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px}#sale-products .sale-card strong{font-size:22px}#sale-products .sale-card b{font-size:16px}#sale-products .sale-card>span{grid-column:2;grid-row:1/3;display:grid;text-align:end;padding:0;margin:0}#sale-colors .sale-grid{grid-template-columns:repeat(3,1fr)}.sale-sum strong{font-size:30px}}
@@ -215,14 +198,12 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .category-chips button{min-height:46px;padding:0 18px;border:1px solid #ddd0c4;border-radius:23px;background:#fff;color:#2f1c25;font-size:16px;font-weight:600}.category-chips button[aria-pressed=true]{background:#612742;border-color:#612742;color:#fff}
 .customer-form [data-managed][hidden]{display:none}
 
-/* ---- Screen of icons. Without .icon-menu on the body the menu on top is used as before. ---- */
+/* ---- Screen of icons ---- */
 #home-button,#page-name{display:none}
-.icon-menu:not(.at-icons) #home-button{display:grid;place-items:center;flex:none;width:48px;height:48px;border:0;border-radius:12px;background:#ffffff2b;color:#fff}
-.icon-menu:not(.at-icons) #page-name{display:block;font-size:20px;white-space:nowrap}.icon-menu:not(.at-icons) .logo{display:none}
-.icon-menu .nav,.icon-menu #tabbar,.icon-menu #more-sheet{display:none}
-.icon-menu .top .me{margin-inline-start:0}.icon-menu.one-shop .top .me{margin-inline-start:auto}
-.icon-menu .main,.icon-menu.pos-workspace .main{padding-bottom:0}
-.icon-menu .sale[data-step=items] .sale-bar{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+body:not(.at-icons) #home-button{display:grid;place-items:center;flex:none;width:48px;height:48px;border:0;border-radius:12px;background:#ffffff2b;color:#fff}
+body:not(.at-icons) #page-name{display:block;font-size:20px;white-space:nowrap}body:not(.at-icons) .logo{display:none}
+body .top .me{margin-inline-start:0}body.one-shop .top .me{margin-inline-start:auto}
+body .sale[data-step=items] .sale-bar{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 .icon-home{max-width:940px;margin:0 auto;display:grid;gap:34px;color:#2f1c25}
 .icon-day{display:flex;align-items:center;width:100%;border:1px solid #ddd0c4;border-radius:16px;background:#fff;color:inherit;padding:12px 6px;text-align:start;font-size:16px}
 .icon-day>span{flex:1;min-width:0;padding:0 18px;border-inline-end:1px solid #eadfd5}.icon-day small{display:block;font-size:15px;color:#5f5057}.icon-day b{font-size:23px;overflow-wrap:anywhere}.icon-day em{font-style:normal;font-weight:600;color:#612742;text-decoration:underline;padding:0 18px}
