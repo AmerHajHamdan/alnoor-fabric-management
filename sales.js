@@ -170,7 +170,7 @@ window.renderLivePOS = async function (message = '', done = null) {
   showSalesMessage(message);
   try {
     const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories] = await Promise.all([
-      fetchAllRows(() => db.from('products').select('id,code,name,image_path,category_id').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
+      fetchAllRows(() => db.from('products').select('id,code,name,image_path,category_id,shop_ids').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
       fetchAllRows(() => db.from('customers').select('id,name,phone,area,marketer_id,archived_at').eq('shop_id', shop.id).order('name').order('id')),
@@ -181,7 +181,7 @@ window.renderLivePOS = async function (message = '', done = null) {
       loadCategories()
     ]);
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
-    const byProduct = new Map(products.map(product => [product.id, { ...product, colors: [] }]));
+    const byProduct = new Map(products.filter(product => soldIn(product, shop.id)).map(product => [product.id, { ...product, colors: [] }]));
     const known = variants.filter(variant => byProduct.has(variant.product_id)).sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
     for (const variant of known) byProduct.get(variant.product_id).colors.push(variant);
     // The chosen category stays from one sale to the next.
@@ -194,7 +194,7 @@ window.renderLivePOS = async function (message = '', done = null) {
   const missing = saleCart.items.filter(item => !saleData.variants.has(item.id));
   if (missing.length && !saleCart.pending) {
     saleCart.items = saleCart.items.filter(item => saleData.variants.has(item.id));
-    showSalesMessage('حُذف من الفاتورة صنف أوقفته الإدارة. راجع الإجمالي.');
+    showSalesMessage('حُذف من الفاتورة صنف موقوف أو لا يُباع في هذا المحل. راجع الإجمالي.');
   }
   if (!saleData.mayDiscount && !saleCart.pending) for (const item of saleCart.items) delete item.price;
   if (!saleData.customers.some(customer => customer.id === saleCart.customerId) && !saleCart.pending) saleCart.customerId = '';
@@ -245,7 +245,7 @@ function drawSaleProducts() {
     const low = Math.min(...prices);
     const total = product.colors.reduce((sum, color) => sum + saleStock(color.id), 0);
     return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span><span class="${total > 0 ? '' : 'sale-none'}">${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</span><b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
-  }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
+  }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف لهذا المحل بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
   box.scrollTop = 0;
   box.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
     const product = saleData.byProduct.get(button.dataset.product);

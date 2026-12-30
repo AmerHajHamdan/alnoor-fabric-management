@@ -13,7 +13,7 @@ const LOG_TITLES = {
   'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات'
 };
 const LOG_FIELDS = {
-  name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
+  name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', shop_ids: 'يُباع في', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
   payment_term_days: 'أيام السداد', notes: 'الملاحظات', note: 'الملاحظة', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', supplied_by_shop_id: 'بضاعته تأتي من', own_stock_only: 'يرى مخزون محله فقط', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة'
 };
 const LOG_PAGE = 200;
@@ -21,6 +21,7 @@ let logState = null;
 
 function logValue(key, value) {
   const { names } = logState;
+  if (key === 'shop_ids') return value ? value.map(id => names.get(id) || 'محل').join('، ') : 'كل المحلات';
   if (value === null || value === undefined || value === '') return key === 'archived_at' ? 'نشط' : '—';
   if (key === 'active') return value ? 'نشط' : 'موقوف';
   if (key === 'own_stock_only') return value ? 'نعم' : 'لا';
