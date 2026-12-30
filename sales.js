@@ -196,7 +196,7 @@ window.renderLivePOS = async function (message = '', done = null) {
     saleCart.items = saleCart.items.filter(item => saleData.variants.has(item.id));
     showSalesMessage('حُذف من الفاتورة صنف موقوف أو لا يُباع في هذا المحل. راجع الإجمالي.');
   }
-  if (!saleData.mayDiscount && !saleCart.pending) for (const item of saleCart.items) delete item.price;
+  if (!saleData.mayDiscount && !saleCart.pending) { for (const item of saleCart.items) delete item.price; delete saleCart.amounts.discount; }
   if (!saleData.customers.some(customer => customer.id === saleCart.customerId) && !saleCart.pending) saleCart.customerId = '';
   if (!saleCart.pending) dropUnusableDeposit();
   const block = document.getElementById('sale-session');
@@ -305,33 +305,25 @@ function addSaleItem(variant) {
   showSaleKeypad(variant.id, 'quantity', !known);
 }
 
-// ---- Number pad: the quantity of one line and, for this sale only, its price ----
-function showSaleKeypad(id, field, added = false) {
-  const item = saleCart.items.find(row => row.id === id);
-  const variant = saleData.variants.get(id);
-  const product = saleData.byProduct.get(variant.product_id);
-  const listPrice = toCents(variant.price_lyd);
-  const unit = INVENTORY_UNITS[variant.unit];
-  const patterns = { quantity: variant.unit === 'piece' ? /^\d{0,5}$/ : /^\d{0,5}(\.\d?)?$/, price: /^\d{0,5}(\.\d{0,2})?$/ };
-  const values = { quantity: formatQuantity(item.tenths, variant.unit), price: formatCents(salePrice(item)) };
+// ---- Number pad: fields are { key, label, value, pattern }; check(values) returns { problem, note } and may adjust the pad ----
+function openNumberPad({ name, about = '', extra = '', fields, field = fields[0].key, reset, check, done, cancel = () => {} }) {
+  const values = Object.fromEntries(fields.map(({ key, value }) => [key, value]));
+  const patterns = Object.fromEntries(fields.map(({ key, pattern }) => [key, pattern]));
   let fresh = true; // The first key replaces the number that was there.
   const pad = document.createElement('dialog');
   pad.className = 'keypad';
   pad.setAttribute('aria-label', 'لوحة الأرقام');
-  const tab = (key, label) => `<button class="keypad-field" data-field="${key}"><small>${label}</small><b dir="ltr"></b></button>`;
-  pad.innerHTML = `<div class="keypad-name"><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || variant.color_code)}</b><small>المتوفر ${formatQuantity(saleStock(id), variant.unit)} ${unit}</small></div>${otherWarehouses().length ? '<button class="sale-link" id="keypad-others">رصيده في المخازن الأخرى</button>' : ''}<div class="keypad-fields">${tab('quantity', `الكمية (${unit})`)}${saleData.mayDiscount ? tab('price', `سعر ال${unit} (د.ل)`) : ''}</div><div class="keypad-line"><span role="status" id="keypad-note"></span><button class="sale-link" id="keypad-list-price">السعر الأصلي ${formatCents(listPrice)}</button></div><div class="keypad-keys" dir="ltr">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(key => `<button data-key="${key}" ${key === '⌫' ? 'aria-label="مسح رقم"' : ''}>${key}</button>`).join('')}</div><div class="keypad-end"><button class="sale-plain" id="keypad-cancel">إلغاء</button><button class="sale-main" id="keypad-done">تم</button></div>`;
-  const read = () => ({ tenths: Number(values.quantity) ? toTenths(values.quantity) : 0, price: Number(values.price) ? toCents(values.price) : 0 });
+  pad.innerHTML = `<div class="keypad-name"><b>${name}</b><small>${about}</small></div>${extra}<div class="keypad-fields">${fields.map(({ key, label }) => `<button class="keypad-field" data-field="${key}"><small>${label}</small><b dir="ltr"></b></button>`).join('')}</div><div class="keypad-line"><span role="status" id="keypad-note"></span><button class="sale-link" id="keypad-reset">${reset.label}</button></div><div class="keypad-keys" dir="ltr">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(key => `<button data-key="${key}" ${key === '⌫' ? 'aria-label="مسح رقم"' : ''}>${key}</button>`).join('')}</div><div class="keypad-end"><button class="sale-plain" id="keypad-cancel">إلغاء</button><button class="sale-main" id="keypad-done">تم</button></div>`;
   const draw = () => {
-    const { tenths, price } = read();
     pad.querySelectorAll('[data-field]').forEach(button => {
       button.setAttribute('aria-pressed', button.dataset.field === field);
       button.classList.toggle('fresh', fresh && button.dataset.field === field);
       button.querySelector('b').textContent = values[button.dataset.field] || '0';
     });
-    const problem = !tenths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '';
-    pad.querySelector('#keypad-note').textContent = problem || `المجموع ${moneyText(Math.round(tenths * price / 10))}${tenths > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}`;
-    pad.querySelector('#keypad-list-price').hidden = price === listPrice;
-    pad.querySelector('[data-key="."]').disabled = field === 'quantity' && variant.unit === 'piece';
+    const { problem, note } = check(values);
+    pad.querySelector('#keypad-note').textContent = problem || note;
+    pad.querySelector('#keypad-reset').hidden = reset.hidden(values);
+    pad.querySelector('[data-key="."]').disabled = !patterns[field].test('0.');
     pad.querySelector('#keypad-done').disabled = Boolean(problem);
   };
   const press = key => {
@@ -340,31 +332,23 @@ function showSaleKeypad(id, field, added = false) {
     if (patterns[field].test(next)) { values[field] = next; fresh = false; }
     draw();
   };
-  const cancel = () => {
-    if (added) { saleCart.items = saleCart.items.filter(row => row !== item); drawSaleCart(); }
-    pad.close();
-  };
-  const done = () => {
-    const { tenths, price } = read();
+  const leave = () => { cancel(); pad.close(); };
+  const finish = () => {
     if (pad.querySelector('#keypad-done').disabled) return;
-    item.tenths = tenths;
-    if (price === listPrice) delete item.price;
-    else item.price = price;
     pad.close();
-    drawSaleCart();
+    done(values);
   };
   pad.querySelectorAll('[data-key]').forEach(button => button.onclick = () => press(button.dataset.key));
   pad.querySelectorAll('[data-field]').forEach(button => button.onclick = () => { field = button.dataset.field; fresh = true; draw(); });
-  pad.querySelector('#keypad-list-price').onclick = () => { values.price = formatCents(listPrice); fresh = true; draw(); };
-  pad.querySelector('#keypad-others')?.addEventListener('click', () => showOtherStock(product, [variant]));
-  pad.querySelector('#keypad-cancel').onclick = cancel;
-  pad.querySelector('#keypad-done').onclick = done;
-  pad.oncancel = event => { event.preventDefault(); cancel(); };
+  pad.querySelector('#keypad-reset').onclick = () => { Object.assign(values, reset.values); fresh = true; draw(); };
+  pad.querySelector('#keypad-cancel').onclick = leave;
+  pad.querySelector('#keypad-done').onclick = finish;
+  pad.oncancel = event => { event.preventDefault(); leave(); };
   // A keyboard works too, wherever the focus is.
   const typed = event => {
     if (document.querySelector('.stock-view')) return;
     const key = event.key === 'Backspace' ? '⌫' : westernDigits(event.key).replace(',', '.');
-    if (event.key === 'Enter' && event.target.id !== 'keypad-cancel') { event.preventDefault(); done(); }
+    if (event.key === 'Enter' && event.target.id !== 'keypad-cancel') { event.preventDefault(); finish(); }
     else if (/^[\d.⌫]$/.test(key)) { event.preventDefault(); press(key); }
   };
   document.addEventListener('keydown', typed);
@@ -373,6 +357,61 @@ function showSaleKeypad(id, field, added = false) {
   draw();
   pad.showModal();
   pad.querySelector(`[data-field="${field}"]`).focus();
+  return pad;
+}
+
+// The quantity of one line and, for this sale only, its price.
+function showSaleKeypad(id, field, added = false) {
+  const item = saleCart.items.find(row => row.id === id);
+  const variant = saleData.variants.get(id);
+  const product = saleData.byProduct.get(variant.product_id);
+  const listPrice = toCents(variant.price_lyd);
+  const unit = INVENTORY_UNITS[variant.unit];
+  const read = values => ({ tenths: Number(values.quantity) ? toTenths(values.quantity) : 0, price: Number(values.price) ? toCents(values.price) : 0 });
+  const pad = openNumberPad({
+    name: `${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || variant.color_code)}`,
+    about: `المتوفر ${formatQuantity(saleStock(id), variant.unit)} ${unit}`,
+    extra: otherWarehouses().length ? '<button class="sale-link" id="keypad-others">رصيده في المخازن الأخرى</button>' : '',
+    fields: [
+      { key: 'quantity', label: `الكمية (${unit})`, value: formatQuantity(item.tenths, variant.unit), pattern: variant.unit === 'piece' ? /^\d{0,5}$/ : /^\d{0,5}(\.\d?)?$/ },
+      ...(saleData.mayDiscount ? [{ key: 'price', label: `سعر ال${unit} (د.ل)`, value: formatCents(salePrice(item)), pattern: /^\d{0,5}(\.\d{0,2})?$/ }] : [])
+    ],
+    field,
+    reset: { label: `السعر الأصلي ${formatCents(listPrice)}`, values: { price: formatCents(listPrice) }, hidden: values => !saleData.mayDiscount || read(values).price === listPrice },
+    check: values => {
+      const { tenths } = read(values);
+      const price = saleData.mayDiscount ? read(values).price : salePrice(item);
+      return { problem: !tenths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '', note: `المجموع ${moneyText(Math.round(tenths * price / 10))}${tenths > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}` };
+    },
+    done: values => {
+      const { tenths, price } = read(values);
+      item.tenths = tenths;
+      if (!saleData.mayDiscount || price === listPrice) delete item.price;
+      else item.price = price;
+      drawSaleCart();
+    },
+    cancel: () => { if (added) { saleCart.items = saleCart.items.filter(row => row !== item); drawSaleCart(); } }
+  });
+  pad.querySelector('#keypad-others')?.addEventListener('click', () => showOtherStock(product, [variant]));
+}
+
+// The discount belongs to the whole invoice and is entered beside the items, before the payment.
+const saleDiscount = () => toCents(saleCart.amounts.discount || 0) || 0;
+function showDiscountKeypad() {
+  const subtotal = saleSubtotal();
+  const read = values => Number(values.discount) ? toCents(values.discount) : 0;
+  openNumberPad({
+    name: 'خصم على الفاتورة',
+    about: `المجموع ${moneyText(subtotal)}`,
+    fields: [{ key: 'discount', label: 'الخصم (د.ل)', value: saleDiscount() ? formatCents(saleDiscount()) : '', pattern: /^\d{0,6}(\.\d{0,2})?$/ }],
+    reset: { label: 'بلا خصم', values: { discount: '' }, hidden: values => !read(values) },
+    check: values => ({ problem: read(values) > subtotal ? SALES_ERRORS['invalid discount'] : '', note: `المطلوب ${moneyText(subtotal - read(values))}` }),
+    done: values => {
+      if (read(values)) saleCart.amounts.discount = formatCents(read(values));
+      else delete saleCart.amounts.discount;
+      drawSaleCart();
+    }
+  });
 }
 
 const SALE_METHODS = { deposit: 'من رصيده', cash: 'نقدًا', card: 'بطاقة', bank_transfer: 'حوالة', credit: 'على الحساب' };
@@ -403,12 +442,14 @@ function drawSaleCart() {
     const name = `${escapeLiveText(product.name)} ${escapeLiveText(variant.color_name || variant.color_code)}`;
     return `<div class="sale-line"><div>${salePicture(product)}<div><b>${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || '')}</b><small>${escapeLiveText(product.code)} - ${escapeLiveText(variant.color_code)} </small></div><span class="item-sum">${formatCents(saleLineCents(item))}</span></div><div class="sale-count"><button class="sale-plain" data-less="${item.id}" aria-label="أنقص ${name}">−</button><button class="sale-plain sale-number" data-quantity="${item.id}" dir="ltr" aria-label="كمية ${name}: ${formatQuantity(item.tenths, variant.unit)}">${formatQuantity(item.tenths, variant.unit)}</button><button class="sale-plain" data-more="${item.id}" aria-label="زد ${name}">+</button><span class="sale-note">${INVENTORY_UNITS[variant.unit]}</span><button class="sale-link" data-remove="${item.id}" aria-label="احذف ${name}">حذف</button></div><div class="sale-price"><span>${item.price === undefined ? '' : `<s>${formatCents(toCents(variant.price_lyd))}</s> `}<b>${formatCents(salePrice(item))}</b> لل${INVENTORY_UNITS[variant.unit]}${item.price === undefined ? '' : ' · لهذه الفاتورة فقط'}</span>${saleData.mayDiscount ? `<button class="sale-link" data-price="${item.id}" aria-label="غيّر سعر ${name}">تغيير السعر</button>` : ''}</div><div class="sale-over" data-over="${item.id}" hidden>الرصيد المسجل ${formatQuantity(saleStock(item.id), variant.unit)} ${INVENTORY_UNITS[variant.unit]}. يمكنك إتمام البيع.</div></div>`;
   }).join('');
+  if (!saleCart.items.length && !saleCart.pending) delete saleCart.amounts.discount;
+  const discount = saleDiscount();
+  const discountRow = !saleCart.items.length || (!discount && !saleData.mayDiscount) ? '' : `<div class="sale-discount"><div><span>المجموع <b>${formatCents(saleSubtotal())}</b></span>${discount ? `<span>الخصم <b>${formatCents(discount)}</b></span>` : ''}</div>${saleData.mayDiscount ? `<button class="sale-plain" data-discount>${discount ? 'تعديل الخصم' : 'خصم'}</button>` : ''}</div>`;
   const total = '<div class="sale-sum"><span>المطلوب</span><strong><span class="sale-total"></span> <small>د.ل</small></strong></div>';
-  const discountOpen = saleData.mayDiscount && (saleCart.amounts.discount || saleCart.showDiscount);
   // Drawing again keeps the place in the lists; a new line is brought into view.
   const lines = panel.querySelectorAll('.sale-line').length;
   const places = [...panel.querySelectorAll('.sale-scroll')].map(list => list.scrollTop);
-  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div class="sale-scroll">${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${total}<div class="sale-corner"><button class="sale-plain" id="sale-customer-open"></button><button class="sale-main" id="sale-go">الدفع</button></div></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-scroll"><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><div class="sale-links"><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع'}</button>${saleData.mayDiscount && !discountOpen ? '<button class="sale-link" id="sale-add-discount">إضافة خصم</button>' : ''}</div>${discountOpen ? amount('discount', 'الخصم بالدينار') : ''}<div class="sale-field"><label for="sale-note">ملاحظة على الفاتورة (اختياري)</label><input id="sale-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(saleCart.note || '')}"></div></div><div class="sale-end">${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save"></button></div></div></div>`;
+  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div class="sale-scroll">${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end">${discountRow}${total}<div class="sale-corner"><button class="sale-plain" id="sale-customer-open"></button><button class="sale-main" id="sale-go">الدفع</button></div></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-scroll"><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><div class="sale-links"><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع'}</button></div><div class="sale-field"><label for="sale-note">ملاحظة على الفاتورة (اختياري)</label><input id="sale-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(saleCart.note || '')}"></div></div><div class="sale-end">${discountRow}${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save"></button></div></div></div>`;
   const change = values => { Object.assign(saleCart, values); drawSaleCart(); };
   panel.querySelectorAll('[data-back]').forEach(button => button.onclick = () => setSaleStep('items'));
   panel.querySelectorAll('[data-method]').forEach(button => button.onclick = () => {
@@ -420,7 +461,7 @@ function drawSaleCart() {
     updateSaleBalance();
   });
   document.getElementById('sale-split').onclick = () => change({ split: !saleCart.split, method: '', amounts: { discount: saleCart.amounts.discount } });
-  document.getElementById('sale-add-discount')?.addEventListener('click', () => { change({ showDiscount: true }); document.getElementById('sale-amount-discount').focus(); });
+  panel.querySelectorAll('[data-discount]').forEach(button => button.onclick = showDiscountKeypad);
   panel.querySelectorAll('[data-amount]').forEach(input => input.oninput = () => { saleCart.amounts[input.dataset.amount] = input.value; updateSaleBalance(); });
   panel.querySelectorAll('[data-quantity]').forEach(button => button.onclick = () => showSaleKeypad(button.dataset.quantity, 'quantity'));
   panel.querySelectorAll('[data-price]').forEach(button => button.onclick = () => showSaleKeypad(button.dataset.price, 'price'));
@@ -447,13 +488,13 @@ function drawSaleCart() {
 
 function saleBalance() {
   const read = key => document.getElementById(`sale-amount-${key}`) ? readCents(`sale-amount-${key}`) : 0;
-  const discount = read('discount');
-  const net = saleSubtotal() - (discount || 0);
+  const discount = saleDiscount();
+  const net = saleSubtotal() - discount;
   const paid = { deposit: 0, cash: 0, card: 0, bank_transfer: 0, credit: 0 };
   // One method takes the whole invoice; otherwise each amount is typed.
   if (saleCart.split) for (const key of Object.keys(paid)) paid[key] = read(key);
   else if (saleCart.method) paid[saleCart.method] = Math.max(0, net);
-  const valid = discount !== null && Object.values(paid).every(value => value !== null);
+  const valid = Object.values(paid).every(value => value !== null);
   return { discount, paid, valid, net, left: net - Object.values(paid).reduce((sum, value) => sum + (value || 0), 0) };
 }
 

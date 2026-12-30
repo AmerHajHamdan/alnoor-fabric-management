@@ -231,3 +231,4 @@ body .sale[data-step=items] .sale-bar{bottom:calc(16px + env(safe-area-inset-bot
 .customer-view-actions{display:flex;gap:8px;margin:10px 0}.customer-view-actions>button{flex:1}.customer-view-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.customer-view .return-box .sale-main{width:100%}
 .invoice-note{display:flex;align-items:flex-end;gap:10px;margin:12px 0}.invoice-note .field{flex:1;min-width:0;margin:0}.invoice-note button{flex:none}
 .sale-links{display:flex;justify-content:space-between;gap:10px}
+.sale-discount{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#5f5057;font-size:16px}.sale-discount div{display:grid}.sale-discount b{color:#2f1c25;white-space:nowrap}.sale-discount .sale-plain{flex:none}
