@@ -11,7 +11,7 @@ function drawSaleCustomerButton() {
   const button = document.getElementById('sale-customer-open');
   if (!button) return;
   const customer = saleCustomer(saleCart.customerId);
-  button.innerHTML = `${menuIcon(PERSON_ICON, 24)}<span><b>${customer ? escapeLiveText(customer.name) : 'العميل'}</b>${customer ? '' : '<small>بحث وديون</small>'}</span>`;
+  button.innerHTML = `${menuIcon(PERSON_ICON, 20)}<b>${customer ? escapeLiveText(customer.name) : 'العميل'}</b>`;
   button.onclick = () => showSaleCustomers(saleCart.customerId);
 }
 
