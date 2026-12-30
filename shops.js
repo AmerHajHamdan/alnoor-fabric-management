@@ -1,6 +1,7 @@
 // ---- Shops and warehouses (live, management) ----
 Object.assign(SALES_ERRORS, {
   'invalid shop': 'راجع البيانات: الاسم والمدينة مطلوبان، ورمز الفواتير من 2 إلى 6 أحرف إنجليزية أو أرقام ويبدأ بحرف.',
+  'invalid supplier shop': 'المحل المورّد يجب أن يكون محلًا آخر يبيع من مخزن مختلف. اختر لكل منهما مخزنه أولًا.',
   'prefix in use': 'رمز الفواتير مستخدم في محل آخر.',
   'shop drawer open': 'أقفل صندوق المحل قبل إيقافه.',
   'shop has transfers': 'للمحل تحويل لم يُستلم بعد. أكمله أو ألغه أولًا.',
@@ -17,7 +18,7 @@ window.renderLiveShops = async function () {
   try {
     const companyId = window.AlnoorLiveContext.companyId;
     const [shops, warehouses] = await Promise.all([
-      fetchAllRows(() => db.from('shops').select('id,name,city,warehouse_id,invoice_prefix,active').eq('company_id', companyId).order('name').order('id')),
+      fetchAllRows(() => db.from('shops').select('id,name,city,warehouse_id,invoice_prefix,active,supplied_by_shop_id,own_stock_only').eq('company_id', companyId).order('name').order('id')),
       fetchAllRows(() => db.from('warehouses').select('id,name,city,active').eq('company_id', companyId).order('name').order('id'))
     ]);
     if (request !== salesRequest || !document.getElementById('shop-list')) return;
@@ -38,7 +39,7 @@ function drawShops() {
   const { shops, warehouses, selected } = shopState;
   const row = (kind, item, detail) => `<button class="customer-row ${selected?.id === item.id ? 'selected' : ''}" data-kind="${kind}" data-id="${item.id}"><span class="customer-row-info"><b>${escapeLiveText(item.name)}</b><small>${detail}</small></span>${item.active ? '' : '<span class="status due">موقوف</span>'}</button>`;
   const list = document.getElementById('shop-list');
-  list.innerHTML = `<h3>المحلات</h3>${shops.map(shop => row('shop', shop, `${escapeLiveText(shop.city)} · يبيع من ${escapeLiveText(warehouses.find(item => item.id === shop.warehouse_id)?.name || '—')}`)).join('')}<h3>المخازن</h3>${warehouses.map(item => {
+  list.innerHTML = `<h3>المحلات</h3>${shops.map(shop => row('shop', shop, `${escapeLiveText(shop.city)} · يبيع من ${escapeLiveText(warehouses.find(item => item.id === shop.warehouse_id)?.name || '—')}${shop.supplied_by_shop_id ? ` · بضاعته من ${escapeLiveText(receiptShopName(shops.find(item => item.id === shop.supplied_by_shop_id)?.name || '—'))}` : ''}`)).join('')}<h3>المخازن</h3>${warehouses.map(item => {
     const users = shops.filter(shop => shop.active && shop.warehouse_id === item.id).map(shop => receiptShopName(shop.name));
     return row('warehouse', item, users.length ? `يستعمله: ${escapeLiveText(users.join('، '))}` : 'لا يستعمله أي محل');
   }).join('')}`;
@@ -49,12 +50,12 @@ function drawShops() {
   const isShop = selected.kind === 'shop';
   const item = (isShop ? shops : warehouses).find(entry => entry.id === selected.id) || { name: '', city: '', active: true };
   const choices = warehouses.filter(entry => entry.active || entry.id === item.warehouse_id);
-  panel.innerHTML = `<div data-form><h2>${item.id ? escapeLiveText(item.name) : isShop ? 'محل جديد' : 'مخزن جديد'}</h2><div class="customer-form">${inventoryField('shop-name', 'الاسم', item.name, 'maxlength="80"')}${inventoryField('shop-city', 'المدينة', item.city || '', 'maxlength="80"')}${isShop ? `<div class="field"><label for="shop-warehouse">يبيع من مخزن</label><select id="shop-warehouse"><option value="">اختر المخزن</option>${choices.map(entry => `<option value="${entry.id}" ${entry.id === item.warehouse_id ? 'selected' : ''}>${escapeLiveText(entry.name)}</option>`).join('')}</select></div>${inventoryField('shop-prefix', 'رمز الفواتير', item.invoice_prefix || '', 'dir="ltr" maxlength="6" autocapitalize="characters" placeholder="TR"')}` : ''}${activeField(item.active)}</div>${isShop ? `<p class="subtle">الرمز يظهر في أول رقم الفاتورة، مثل TR-0001.${item.id ? ' تغيير المخزن لا ينقل البضاعة؛ انقلها بتحويل.' : ''}</p>` : ''}<button class="primary-btn" id="shop-save">حفظ</button></div>`;
+  panel.innerHTML = `<div data-form><h2>${item.id ? escapeLiveText(item.name) : isShop ? 'محل جديد' : 'مخزن جديد'}</h2><div class="customer-form">${inventoryField('shop-name', 'الاسم', item.name, 'maxlength="80"')}${inventoryField('shop-city', 'المدينة', item.city || '', 'maxlength="80"')}${isShop ? `<div class="field"><label for="shop-warehouse">يبيع من مخزن</label><select id="shop-warehouse"><option value="">اختر المخزن</option>${choices.map(entry => `<option value="${entry.id}" ${entry.id === item.warehouse_id ? 'selected' : ''}>${escapeLiveText(entry.name)}</option>`).join('')}</select></div>${inventoryField('shop-prefix', 'رمز الفواتير', item.invoice_prefix || '', 'dir="ltr" maxlength="6" autocapitalize="characters" placeholder="TR"')}<div class="field"><label for="shop-supplier">بضاعته تأتي من</label><select id="shop-supplier"><option value="">إدخال كميات وتحويلات من أي محل</option>${shops.filter(shop => shop.id !== item.id && (shop.active || shop.id === item.supplied_by_shop_id)).map(shop => `<option value="${shop.id}" ${shop.id === item.supplied_by_shop_id ? 'selected' : ''}>تحويلات ${escapeLiveText(shop.name)} فقط</option>`).join('')}</select></div><div class="field"><label for="shop-own-stock">موظفوه يرون مخزون</label><select id="shop-own-stock"><option value="">كل المحلات</option><option value="1" ${item.own_stock_only ? 'selected' : ''}>محلهم فقط</option></select></div>` : ''}${activeField(item.active)}</div>${isShop ? `<p class="subtle">الرمز يظهر في أول رقم الفاتورة، مثل TR-0001.${item.id ? ' تغيير المخزن لا ينقل البضاعة؛ انقلها بتحويل.' : ''}</p><p class="subtle">إذا اخترت محلًا مورّدًا، تدخل تحويلاته فورًا بلا تأكيد وبلا ثمن، ولا تُقبل بضاعة من غيره.</p>` : ''}<button class="primary-btn" id="shop-save">حفظ</button></div>`;
   const save = document.getElementById('shop-save');
   save.onclick = async () => {
     const common = { p_id: item.id || null, p_name: fieldText('shop-name'), p_city: fieldText('shop-city'), p_active: document.getElementById('item-active').value === 'true' };
     if (!common.p_name || (isShop && (!common.p_city || !document.getElementById('shop-warehouse').value))) return showSalesMessage(isShop ? 'أكمل الاسم والمدينة والمخزن.' : 'اكتب اسم المخزن.');
-    const values = isShop ? { ...common, p_warehouse_id: document.getElementById('shop-warehouse').value, p_prefix: fieldText('shop-prefix') } : common;
+    const values = isShop ? { ...common, p_warehouse_id: document.getElementById('shop-warehouse').value, p_prefix: fieldText('shop-prefix'), p_supply: { supplied_by: document.getElementById('shop-supplier').value || null, own_stock_only: Boolean(document.getElementById('shop-own-stock').value) } } : common;
     if (isShop && item.id && item.active && !common.p_active && !save.dataset.sure) {
       // Nothing is lost, but debts and money of a stopped shop leave the daily screens.
       const request = salesRequest;

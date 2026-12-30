@@ -2,6 +2,7 @@
 const INVENTORY_UNITS = { meter: 'متر', piece: 'قطعة' };
 const MOVEMENT_LABELS = { receipt: 'إدخال', adjustment: 'تصحيح جرد', sale: 'بيع', return: 'مرتجع', transfer_out: 'تحويل صادر', transfer_in: 'تحويل وارد' };
 const INVENTORY_ERRORS = {
+  'supplied by transfer': 'بضاعة هذا المحل تصل بالتحويل من المحل المورّد فقط. سجّل تحويلًا، أو اختر «جرد» لتصحيح الرصيد.',
   'stock changed since it was read': 'تغيّر الرصيد أثناء الجرد. راجع الرصيد الجديد ثم أعد إدخال الكمية المعدودة.',
   'invalid quantity': 'الكمية غير صحيحة. المتر يقبل منزلة عشرية واحدة، والقطعة أعدادًا صحيحة.',
   'item is not active': 'هذا اللون أو الصنف موقوف. أعد تفعيله قبل إدخال كمية.',

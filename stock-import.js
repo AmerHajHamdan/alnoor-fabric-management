@@ -6,6 +6,7 @@ Object.assign(SALES_ERRORS, {
   'invalid stock entry': 'تعذر قبول الملف. الحد الأقصى 5000 لون في المرة.',
   'stock changed since it was read': 'تغيّر رصيد أحد الألوان بعد فتح الملف، فلم يُسجّل شيء. حُدّثت الأرصدة؛ راجعها ثم أكّد من جديد.',
   'invalid quantity': INVENTORY_ERRORS['invalid quantity'],
+  'supplied by transfer': INVENTORY_ERRORS['supplied by transfer'],
   'item is not active': INVENTORY_ERRORS['item is not active'],
   'shop is not active': INVENTORY_ERRORS['shop is not active']
 });
