@@ -32,7 +32,7 @@ function bindExport(root, info) {
 // with the same unit becomes real numbers, with the unit in its heading, so that Excel can add them.
 function exportSheets(root, { title, lines }) {
   const clean = text => text.replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
-  const split = text => /^(-?\d+(?:\.\d+)?)(?: (\D+))?$/.exec(text);
+  const split = text => /^(-?\d+(?:\.\d+)?)(?: (\D+))?$/.exec(text.replace(/(\d),(?=\d{3})/g, '$1'));
   const summary = [[title, ''], ...lines.map(line => [line, '']), [`وقت التنزيل: ${dateTimeText(new Date())}`, '']];
   for (const tile of root.querySelectorAll('.cash-tile')) {
     const [label, value] = ['small', 'b'].map(tag => clean(tile.querySelector(tag).textContent));

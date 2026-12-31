@@ -13,6 +13,7 @@ const MENU_PAGES = [
   { page: 'الفواتير', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', needs: ['pos.sell', 'invoice.collect', 'return.request', 'reports.view'] },
   { page: 'العملاء', icon: 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.5-7 8-7s8 3 8 7', needs: ['pos.sell', 'invoice.collect', 'customer.manage'] },
   { page: 'التقارير', icon: 'M5 20V10M12 20V4M19 20v-7', needs: ['reports.view'] },
+  { page: 'المبيعات السابقة', needs: ['users.manage'] },
   { page: 'المخزون والأصناف', name: 'الأصناف والكميات', short: 'المخزون', needs: ['inventory.adjust', 'reports.view'] },
   { page: 'التحويلات', needs: ['inventory.transfer'] },
   { page: 'الصندوق والمصاريف', short: 'الصندوق', icon: 'M3 8h18v12H3zM7 8V4h10v4M10 14h4', needs: ['cash.open', 'cash.close', 'expense.create', 'expense.manage'] },
@@ -38,11 +39,12 @@ const MENU_TILES = [
   ['الخزينة', 'money', 'M4 4h16v15H4zM12 8.5a3 3 0 100 6 3 3 0 000-6zM7 19v2M17 19v2'],
   ['المصاريف', 'money', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM12 7v6M9.5 10.5L12 13l2.5-2.5'],
   ['التقارير', 'people'],
+  ['المبيعات السابقة', 'people', 'M12 7v5l3 2M4 12a8 8 0 108-8 8 8 0 00-7 4M4 4v4h4'],
   ['الموظفون والرواتب', 'people', 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 010 6.5M18 14.5c2 .8 3.5 2.8 3.5 5.5'],
   ['الرواتب', 'people', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 9v.01M18 15v.01'],
   ['الفروع والمخازن', 'other', 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6'],
   ['الإيصالات والطباعة', 'other', 'M7 9V3h10v6M7 18H4V9h16v9h-3M7 14h10v7H7z'],
-  ['سجل التغييرات', 'other', 'M12 7v5l3 2M4 12a8 8 0 108-8 8 8 0 00-7 4M4 4v4h4'],
+  ['سجل التغييرات', 'other', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'],
   ['نسخة من البيانات', 'other', 'M12 3v11M8 10l4 4 4-4M4 17v4h16v-4']
 ];
 let menuCan = () => true;
