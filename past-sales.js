@@ -133,7 +133,9 @@ function bindPastFile() {
       const [heads, ...rows] = readCsv(await file.text());
       const places = PAST_COLUMNS.map(name => heads.findIndex(head => head.replace(/^\ufeff/, '').trim() === name));
       if (places.includes(-1)) throw new Error('invalid past sales');
-      const kept = rows.filter(row => row.length > 1).map(row => places.map(place => row[place]));
+      // The file has the short shop names; the shops here may carry the company's name in front.
+      const shopNames = new Map(window.AlnoorDemo.shops.map(shop => [receiptShopName(shop.name), shop.name]));
+      const kept = rows.filter(row => row.length > 1).map(row => places.map((place, index) => index ? row[place] : shopNames.get(row[place]) || row[place]));
       const saved = await callSales('load_past_sales', { p_rows: kept });
       Object.assign(pastState, { period: '', from: '', to: '', item: '', open: new Set() });
       await window.renderPastSales();
