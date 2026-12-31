@@ -313,61 +313,6 @@ function addSaleItem(variant) {
   showSaleKeypad(variant.id, 'quantity', !known);
 }
 
-// ---- Number pad: fields are { key, label, value, pattern }; check(values) returns { problem, note } and may adjust the pad ----
-function openNumberPad({ name, about = '', extra = '', fields, field = fields[0].key, reset, check, done, cancel = () => {} }) {
-  const values = Object.fromEntries(fields.map(({ key, value }) => [key, value]));
-  const patterns = Object.fromEntries(fields.map(({ key, pattern }) => [key, pattern]));
-  let fresh = true; // The first key replaces the number that was there.
-  const pad = document.createElement('dialog');
-  pad.className = 'keypad';
-  pad.setAttribute('aria-label', 'لوحة الأرقام');
-  pad.innerHTML = `<div class="keypad-name"><b>${name}</b><small>${about}</small></div>${extra}<div class="keypad-fields">${fields.map(({ key, label }) => `<button class="keypad-field" data-field="${key}"><small>${label}</small><b dir="ltr"></b></button>`).join('')}</div><div class="keypad-line"><span role="status" id="keypad-note"></span><button class="sale-link" id="keypad-reset">${reset.label}</button></div><div class="keypad-keys" dir="ltr">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(key => `<button data-key="${key}" ${key === '⌫' ? 'aria-label="مسح رقم"' : ''}>${key}</button>`).join('')}</div><div class="keypad-end"><button class="sale-plain" id="keypad-cancel">إلغاء</button><button class="sale-main" id="keypad-done">تم</button></div>`;
-  const draw = () => {
-    pad.querySelectorAll('[data-field]').forEach(button => {
-      button.setAttribute('aria-pressed', button.dataset.field === field);
-      button.classList.toggle('fresh', fresh && button.dataset.field === field);
-      button.querySelector('b').textContent = values[button.dataset.field] || '0';
-    });
-    const { problem, note } = check(values);
-    pad.querySelector('#keypad-note').textContent = problem || note;
-    pad.querySelector('#keypad-reset').hidden = reset.hidden(values);
-    pad.querySelector('[data-key="."]').disabled = !patterns[field].test('0.');
-    pad.querySelector('#keypad-done').disabled = Boolean(problem);
-  };
-  const press = key => {
-    const before = fresh ? '' : values[field];
-    const next = key === '⌫' ? before.slice(0, -1) : before === '0' && key !== '.' ? key : before || key !== '.' ? before + key : '0.';
-    if (patterns[field].test(next)) { values[field] = next; fresh = false; }
-    draw();
-  };
-  const leave = () => { cancel(); pad.close(); };
-  const finish = () => {
-    if (pad.querySelector('#keypad-done').disabled) return;
-    pad.close();
-    done(values);
-  };
-  pad.querySelectorAll('[data-key]').forEach(button => button.onclick = () => press(button.dataset.key));
-  pad.querySelectorAll('[data-field]').forEach(button => button.onclick = () => { field = button.dataset.field; fresh = true; draw(); });
-  pad.querySelector('#keypad-reset').onclick = () => { Object.assign(values, reset.values); fresh = true; draw(); };
-  pad.querySelector('#keypad-cancel').onclick = leave;
-  pad.querySelector('#keypad-done').onclick = finish;
-  pad.oncancel = event => { event.preventDefault(); leave(); };
-  // A keyboard works too, wherever the focus is.
-  const typed = event => {
-    if (document.querySelector('.stock-view')) return;
-    const key = event.key === 'Backspace' ? '⌫' : westernDigits(event.key).replace(',', '.');
-    if (event.key === 'Enter' && event.target.id !== 'keypad-cancel') { event.preventDefault(); finish(); }
-    else if (/^[\d.⌫]$/.test(key)) { event.preventDefault(); press(key); }
-  };
-  document.addEventListener('keydown', typed);
-  pad.onclose = () => { document.removeEventListener('keydown', typed); pad.remove(); };
-  document.body.append(pad);
-  draw();
-  pad.showModal();
-  pad.querySelector(`[data-field="${field}"]`).focus();
-  return pad;
-}
-
 // The quantity of one line and, for this sale only, its price.
 function showSaleKeypad(id, field, added = false) {
   const item = saleCart.items.find(row => row.id === id);

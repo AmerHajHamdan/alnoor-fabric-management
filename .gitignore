@@ -12,6 +12,7 @@
 !/employees.js
 !/inventory.js
 !/sales.js
+!/number-pad.js
 !/transfers.js
 !/treasury.js
 !/expenses.js

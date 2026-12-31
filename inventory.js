@@ -11,7 +11,7 @@ const INVENTORY_ERRORS = {
   'invalid item shops': 'اختر محلًا واحدًا على الأقل، أو «كل المحلات».'
 };
 const INVENTORY_COST_ERROR = 'اكتب سعر شراء صحيحًا أكبر من صفر.';
-let inventoryState = { products: [], categories: [], category: '', editing: null, costs: new Map(), variants: [], stock: new Map(), adjustable: new Set(), productId: null, variantId: null };
+let inventoryState = { products: [], categories: [], category: '', editing: null, costs: new Map(), variants: [], stock: new Map(), adjustable: new Set(), productId: null, variantId: null, counting: null };
 let inventoryRequest = 0;
 
 const isManagement = () => window.AlnoorLiveContext.role === 'executive';
@@ -141,6 +141,7 @@ function drawInventoryPanel() {
   const variant = inventoryState.variants.find(row => row.id === inventoryState.variantId);
   const product = inventoryState.products.find(row => row.id === inventoryState.productId);
   if (product && variant) return drawColor(product, variant);
+  if (product && inventoryState.counting?.productId === product.id) return drawCount(product);
   if (product) return drawProduct(product);
   drawInventoryList();
 }
@@ -231,9 +232,13 @@ function drawProduct(product) {
   const warehouses = window.AlnoorDemo.warehouses.filter(row => row.active || colors.some(color => stockOf(row.id, color.id)));
   const mark = id => id === current ? 'class="current-store"' : '';
   const canOpen = isManagement() || inventoryState.adjustable.size > 0;
-  openInventoryPanel(`${product.code} - ${product.name}`, `<div class="product-picture">${productPicture(product)}${isManagement() ? `<div><label class="picture-pick"><input type="file" accept="image/*" id="picture-file">${product.image_path ? 'تغيير الصورة' : 'إضافة صورة'}</label>${product.image_path ? '<button class="sale-link" id="picture-delete">حذف الصورة</button>' : ''}</div>` : ''}</div>${isManagement() ? '<div class="profile-actions"><button class="secondary-btn" id="product-edit">تعديل الصنف</button><button class="secondary-btn" id="colors-add">إضافة ألوان</button></div>' : ''}<p class="subtle" id="product-shops-text">يُباع في: <b>${escapeLiveText(itemShops(product))}</b></p>${costBox(product, colors)}${colors.length ? `<div class="variant-table" id="inventory-table"><table><thead><tr><th>اللون</th><th></th><th>السعر</th>${warehouses.map(row => `<th ${mark(row.id)}>${escapeLiveText(row.name)}</th>`).join('')}</tr></thead><tbody>${colors.map(color => `<tr><td><b>${escapeLiveText(color.color_code)}</b> ${escapeLiveText(color.color_name)}${color.active ? '' : ' · موقوف'}</td><td><button class="variant-pick" data-color="${color.id}" aria-label="فتح اللون ${escapeLiveText(color.color_code)}">${canOpen ? 'تحديث' : 'الحركات'}</button></td><td>${formatCents(toCents(color.price_lyd))}</td>${warehouses.map(row => `<td ${mark(row.id)}>${formatQuantity(stockOf(row.id, color.id), color.unit)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty-cart">لا توجد ألوان لهذا الصنف بعد.</div>'}`);
+  openInventoryPanel(`${product.code} - ${product.name}`, `<div class="product-picture">${productPicture(product)}${isManagement() ? `<div><label class="picture-pick"><input type="file" accept="image/*" id="picture-file">${product.image_path ? 'تغيير الصورة' : 'إضافة صورة'}</label>${product.image_path ? '<button class="sale-link" id="picture-delete">حذف الصورة</button>' : ''}</div>` : ''}</div>${canOpen ? `<div class="profile-actions">${isManagement() ? '<button class="secondary-btn" id="product-edit">تعديل الصنف</button><button class="secondary-btn" id="colors-add">إضافة ألوان</button>' : ''}${inventoryState.adjustable.size && colors.some(color => color.active) ? '<button class="secondary-btn" id="colors-count">جرد الألوان</button>' : ''}</div>` : ''}<p class="subtle" id="product-shops-text">يُباع في: <b>${escapeLiveText(itemShops(product))}</b></p>${costBox(product, colors)}${colors.length ? `<div class="variant-table" id="inventory-table"><table><thead><tr><th>اللون</th><th></th><th>السعر</th>${warehouses.map(row => `<th ${mark(row.id)}>${escapeLiveText(row.name)}</th>`).join('')}</tr></thead><tbody>${colors.map(color => `<tr><td><b>${escapeLiveText(color.color_code)}</b> ${escapeLiveText(color.color_name)}${color.active ? '' : ' · موقوف'}</td><td><button class="variant-pick" data-color="${color.id}" aria-label="فتح اللون ${escapeLiveText(color.color_code)}">${canOpen ? 'تحديث' : 'الحركات'}</button></td><td>${formatCents(toCents(color.price_lyd))}</td>${warehouses.map(row => `<td ${mark(row.id)}>${formatQuantity(stockOf(row.id, color.id), color.unit)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="empty-cart">لا توجد ألوان لهذا الصنف بعد.</div>'}`);
   document.querySelectorAll('[data-color]').forEach(button => button.onclick = () => {
     inventoryState.variantId = button.dataset.color;
+    drawInventoryPanel();
+  });
+  document.getElementById('colors-count')?.addEventListener('click', () => {
+    if (inventoryState.counting?.productId !== product.id) inventoryState.counting = { productId: product.id, shopId: '', values: {}, reason: '', requestId: crypto.randomUUID() };
     drawInventoryPanel();
   });
   if (!isManagement()) return;
@@ -432,6 +437,43 @@ function drawColor(product, color) {
       const { error } = await db.rpc('record_stock_entry', { p_shop_id: shop.id, p_variant_id: color.id, p_kind: kind, p_quantity: quantity / 100, p_expected: before / 100, p_reason: reason, p_request_id: requestId });
       if (error) throw error;
     }, unchanged ? 'الجرد مطابق للرصيد، ولم تُسجّل حركة.' : 'سُجّلت الحركة وتحدّث الرصيد.');
+  };
+}
+
+// Counting every colour of an item on one screen; all of them are saved together or none. What was typed stays until it is saved or left.
+function drawCount(product) {
+  const count = inventoryState.counting;
+  const shops = window.AlnoorDemo.shops.filter(shop => shop.active && inventoryState.adjustable.has(shop.id) && soldIn(product, shop.id));
+  const branch = document.getElementById('branch').value;
+  if (!shops.some(shop => shop.id === count.shopId)) count.shopId = shops.find(shop => shop.id === branch)?.id || (shops.length === 1 ? shops[0].id : '');
+  const shop = shops.find(row => row.id === count.shopId);
+  const colors = colorsOf(product.id).filter(color => color.active);
+  const before = color => stockOf(shop.warehouseId, color.id);
+  const recorded = color => shop ? `المسجّل ${formatQuantity(before(color), color.unit)} ${INVENTORY_UNITS[color.unit]}` : '';
+  openInventoryPanel(`جرد ${product.code} - ${product.name}`, `<div class="profile-actions"><button class="secondary-btn" id="count-back">رجوع إلى الصنف</button></div><div class="customer-form"><div class="field"><label for="count-shop">المحل والمخزن</label><select id="count-shop">${shop ? '' : '<option value="">اختر المحل</option>'}${shops.map(row => `<option value="${row.id}" ${row.id === count.shopId ? 'selected' : ''}>${escapeLiveText(row.name)} · ${escapeLiveText(window.AlnoorDemo.warehouses.find(store => store.id === row.warehouseId)?.name || 'مخزن')}</option>`).join('')}</select></div>${inventoryField('count-reason', 'ملاحظة', count.reason, 'maxlength="300" placeholder="مثال: جرد آخر الشهر"')}</div><p class="subtle">اكتب الموجود فعلًا، و0 إن نفد اللون. اللون الذي تتركه فارغًا لا يتغيّر.</p><div class="count-list" data-form>${shop ? colors.map(color => `<label class="count-line"><span><b>${escapeLiveText(color.color_code)}</b> ${escapeLiveText(color.color_name)}<small>${recorded(color)}</small></span><input data-count="${color.id}" inputmode="decimal" dir="ltr" value="${escapeLiveText(count.values[color.id] || '')}" aria-label="اللون ${escapeLiveText(color.color_code)}" data-pad-about="${recorded(color)}" data-pad-unit="الموجود (${INVENTORY_UNITS[color.unit]})"></label>`).join('') : ''}</div><p class="subtle" id="count-summary" role="status"></p><button class="primary-btn" id="count-save">اعتماد الجرد</button>`);
+  // null marks a quantity that cannot be read.
+  const typed = () => colors.filter(color => count.values[color.id]).map(color => { const text = westernDigits(count.values[color.id]); return { color, quantity: (color.unit === 'piece' ? /^\d{1,7}$/ : /^\d{1,7}(\.\d{1,2})?$/).test(text) ? toHundredths(text) : null }; });
+  const summary = () => {
+    const rows = shop ? typed() : [];
+    document.getElementById('count-summary').textContent = shop ? `عُدّ ${rows.length} من ${colors.length}. يتغيّر رصيد ${rows.filter(row => row.quantity !== null && row.quantity !== before(row.color)).length}.` : '';
+  };
+  const changed = () => { count.requestId = crypto.randomUUID(); };
+  summary();
+  document.getElementById('count-back').onclick = () => { inventoryState.counting = null; drawInventoryPanel(); };
+  document.getElementById('count-shop').onchange = event => { Object.assign(count, { shopId: event.target.value, values: {} }); changed(); drawCount(product); };
+  document.getElementById('count-reason').oninput = event => { count.reason = event.target.value; changed(); };
+  document.querySelectorAll('[data-count]').forEach(input => input.oninput = () => { count.values[input.dataset.count] = input.value.trim(); changed(); summary(); });
+  document.getElementById('count-save').onclick = event => {
+    const rows = shop ? typed() : [];
+    if (!shop) return showInventoryMessage('اختر المحل الذي تجرده.');
+    if (!rows.length) return showInventoryMessage('اكتب كمية لون واحد على الأقل.');
+    const wrong = rows.find(row => row.quantity === null);
+    if (wrong) return showInventoryMessage(`اللون ${wrong.color.color_code}: ${INVENTORY_ERRORS['invalid quantity']}`);
+    runInventoryAction(event.currentTarget, async () => {
+      const { error } = await db.rpc('import_stock', { p_shop_id: shop.id, p_kind: 'count', p_reason: count.reason.trim() || 'جرد الصنف', p_request_id: count.requestId, p_rows: rows.map(row => ({ variant_id: row.color.id, quantity: row.quantity / 100, expected: before(row.color) / 100 })) });
+      if (error) throw error;
+      inventoryState.counting = null;
+    }, `اعتُمد جرد ${rows.length} من ألوان ${product.code}.`);
   };
 }
 
