@@ -20,6 +20,7 @@ const SALES_ERRORS = {
   'payment exceeds balance': 'المبلغ أكبر من المتبقي على الفاتورة.',
   'invalid price': 'أدخل سعرًا أكبر من صفر، بمنزلتين بعد الفاصلة على الأكثر.',
   'price change not allowed': 'لا تملك صلاحية تغيير السعر في هذا المحل.',
+  'invalid cut extra': 'زيادة القص للمحل من 0 إلى 100 سم، بخطوات 10 سم.',
   'invalid customer': 'أدخل اسم العميل، وراجع طول الاسم والهاتف.',
   'phone already used': 'هذا الهاتف مسجل لعميل آخر في المحل. ابحث عنه بالرقم.',
   'deposit too low': 'المبلغ أكبر من رصيد العميل الآن. راجع الرصيد ثم حاول مرة أخرى.',
@@ -149,6 +150,8 @@ function restoreSaleCart(shopId) {
 // A cart line may carry its own price for this sale only.
 const salePrice = item => item.price ?? toCents(saleData.variants.get(item.id).price_lyd);
 const saleLineCents = item => Math.round(item.tenths * salePrice(item) / 10);
+// What is given above the sold length at the cut, in tenths of a metre: the shop's usual, or what was set for this line.
+const saleExtra = item => saleData.variants.get(item.id).unit !== 'meter' ? 0 : item.extra ?? saleData.cutExtra;
 const saleStock = variantId => saleData.stock.get(`${saleData.shop.warehouseId}:${variantId}`) || 0;
 const saleSubtotal = () => saleCart.items.reduce((sum, item) => sum + saleLineCents(item), 0);
 
@@ -169,7 +172,7 @@ window.renderLivePOS = async function (message = '', done = null) {
   document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><input id="sale-search" aria-label="بحث في الأصناف" placeholder="اكتب رقم الصنف أو اسمه أو اللون"><div class="category-chips" id="sale-chips" hidden></div><p class="sale-note" id="sale-count" role="status"></p><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
   showSalesMessage(message);
   try {
-    const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories] = await Promise.all([
+    const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories, { data: cut, error: cutError }] = await Promise.all([
       fetchAllRows(() => db.from('products').select('id,code,name,image_path,category_id,shop_ids').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
@@ -178,14 +181,16 @@ window.renderLivePOS = async function (message = '', done = null) {
       mayInShop(shop.id, 'pos.sell'),
       mayInShop(shop.id, 'sale.discount'),
       loadDeposits([shop.id]),
-      loadCategories()
+      loadCategories(),
+      db.from('shops').select('cut_extra').eq('id', shop.id).single()
     ]);
+    if (cutError) throw cutError;
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     const byProduct = new Map(products.filter(product => soldIn(product, shop.id)).map(product => [product.id, { ...product, colors: [] }]));
     const known = variants.filter(variant => byProduct.has(variant.product_id)).sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
     for (const variant of known) byProduct.get(variant.product_id).colors.push(variant);
     // The chosen category stays from one sale to the next.
-    saleData = { shop, session, maySell, mayDiscount, deposits, categories, category: saleData?.category || '', products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
+    saleData = { shop, cutExtra: toTenths(cut.cut_extra), session, maySell, mayDiscount, deposits, categories, category: saleData?.category || '', products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
   } catch (error) {
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     document.getElementById('sale-session').textContent = `تعذر تحميل نقطة البيع. ${salesErrorText(error)}`;
@@ -368,10 +373,13 @@ function showSaleKeypad(id, field, added = false) {
   const listPrice = toCents(variant.price_lyd);
   const unit = INVENTORY_UNITS[variant.unit];
   const read = values => ({ tenths: Number(values.quantity) ? toTenths(values.quantity) : 0, price: Number(values.price) ? toCents(values.price) : 0 });
+  // The extra is seen here only: it is not on the invoice, the receipt or the cutting ticket.
+  let extra = saleExtra(item);
+  const cuts = variant.unit === 'meter';
   const pad = openNumberPad({
     name: `${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || variant.color_code)}`,
     about: `المتوفر ${formatQuantity(saleStock(id), variant.unit)} ${unit}`,
-    extra: `<div class="sale-links">${otherWarehouses().length ? '<button class="sale-link" id="keypad-others">رصيده في المخازن الأخرى</button>' : ''}${added ? '' : '<button class="sale-link remove" id="keypad-remove">حذف من الفاتورة</button>'}</div>`,
+    extra: `<div class="sale-links">${otherWarehouses().length ? '<button class="sale-link" id="keypad-others">رصيده في المخازن الأخرى</button>' : ''}${added ? '' : '<button class="sale-link remove" id="keypad-remove">حذف من الفاتورة</button>'}</div>${cuts ? '<div class="keypad-extra" role="group" aria-label="زيادة القص"><span>زيادة القص</span><button class="sale-plain" data-extra="-1" aria-label="تقليل زيادة القص">−</button><b role="status" id="keypad-extra"></b><button class="sale-plain" data-extra="1" aria-label="رفع زيادة القص">+</button></div>' : ''}`,
     fields: [
       { key: 'quantity', label: `الكمية (${unit})`, value: formatQuantity(item.tenths, variant.unit), pattern: variant.unit === 'piece' ? /^\d{0,5}$/ : /^\d{0,5}(\.\d?)?$/ },
       ...(saleData.mayDiscount ? [{ key: 'price', label: `سعر ال${unit} (د.ل)`, value: formatCents(salePrice(item)), pattern: /^\d{0,5}(\.\d{0,2})?$/ }] : [])
@@ -381,17 +389,28 @@ function showSaleKeypad(id, field, added = false) {
     check: values => {
       const { tenths } = read(values);
       const price = saleData.mayDiscount ? read(values).price : salePrice(item);
-      return { problem: !tenths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '', note: `المجموع ${moneyText(Math.round(tenths * price / 10))}${tenths > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}` };
+      return { problem: !tenths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '', note: `المجموع ${moneyText(Math.round(tenths * price / 10))}${tenths + extra > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}` };
     },
     done: values => {
       const { tenths, price } = read(values);
       item.tenths = tenths;
+      if (extra === saleData.cutExtra) delete item.extra;
+      else item.extra = extra;
       if (!saleData.mayDiscount || price === listPrice) delete item.price;
       else item.price = price;
       drawSaleCart();
     },
     cancel: () => { if (added) { saleCart.items = saleCart.items.filter(row => row !== item); drawSaleCart(); } }
   });
+  const drawExtra = () => {
+    pad.querySelector('#keypad-extra').textContent = extra ? `${extra * 10} سم` : 'بلا';
+    pad.querySelector('[data-extra="-1"]').disabled = !extra;
+    pad.querySelector('[data-extra="1"]').disabled = extra >= 200;
+  };
+  if (cuts) {
+    pad.querySelectorAll('[data-extra]').forEach(button => button.onclick = () => { extra += Number(button.dataset.extra); drawExtra(); });
+    drawExtra();
+  }
   pad.querySelector('#keypad-remove')?.addEventListener('click', () => {
     pad.close();
     saleCart.items = saleCart.items.filter(row => row !== item);
@@ -511,7 +530,7 @@ function updateSaleBalance() {
   if (paid.credit > 0) save.textContent = net > paid.credit ? 'دفع جزء وحفظ الباقي على الحساب' : 'حفظ الفاتورة على الحساب';
   showTotal(Math.max(0, net));
   // The goods in hand decide: selling more than the recorded stock is a note, and the balance goes below zero.
-  saleCart.items.forEach(item => { document.querySelector(`[data-over="${item.id}"]`).hidden = item.tenths <= saleStock(item.id); });
+  saleCart.items.forEach(item => { document.querySelector(`[data-over="${item.id}"]`).hidden = item.tenths + saleExtra(item) <= saleStock(item.id); });
   const problem = saleBlockReason()
     || (!saleCart.items.length && 'أضف صنفًا إلى الفاتورة.')
     || (saleCart.items.some(item => !item.tenths) && SALES_ERRORS['invalid quantity'])
@@ -615,7 +634,7 @@ async function saveSale() {
     const { discount, paid, net } = saleBalance();
     saleCart.pending = {
       p_shop_id: saleCart.shopId, p_customer_id: saleCart.customerId || null,
-      p_items: saleCart.items.map(item => ({ variant_id: item.id, quantity: item.tenths / 10, ...(item.price === undefined ? {} : { unit_price: item.price / 100 }) })),
+      p_items: saleCart.items.map(item => ({ variant_id: item.id, quantity: item.tenths / 10, cut_extra: saleExtra(item) / 10, ...(item.price === undefined ? {} : { unit_price: item.price / 100 }) })),
       p_discount: discount / 100,
       p_payments: ['deposit', 'cash', 'card', 'bank_transfer'].filter(method => paid[method] > 0).map(method => ({ method, amount: paid[method] / 100 })),
       p_expected_total: net / 100, p_request_id: crypto.randomUUID(), p_note: (saleCart.note || '').trim() || null

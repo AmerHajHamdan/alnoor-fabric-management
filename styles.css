@@ -229,6 +229,7 @@ body .sale[data-step=items] .sale-bar{bottom:calc(16px + env(safe-area-inset-bot
 .customer-view-actions{display:flex;gap:8px;margin:10px 0}.customer-view-actions>button{flex:1}.customer-view-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.customer-view .return-box .sale-main{width:100%}
 .invoice-note{display:flex;align-items:flex-end;gap:10px;margin:12px 0}.invoice-note .field{flex:1;min-width:0;margin:0}.invoice-note button{flex:none}
 .sale-links{display:flex;justify-content:space-between;gap:10px}
+.keypad-extra{display:flex;align-items:center;gap:8px}.keypad-extra span{margin-inline-end:auto}.keypad-extra b{min-width:64px;text-align:center;font-weight:600}.keypad-extra button{min-width:48px;padding-inline:0;font-size:22px}
 .sale-discount{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#5f5057;font-size:16px}.sale-discount div{display:grid}.sale-discount b{color:#2f1c25;white-space:nowrap}.sale-discount .sale-plain{flex:none}
 .sale-cart .sale-title h2{font-size:20px}.sale-cart .sale-title{min-height:44px}.sale-cart .sale-end{gap:8px;grid-template-columns:minmax(0,1fr)}.sale-go span{white-space:nowrap}
 @media(min-width:1001px),(min-width:701px) and (min-height:600px){.sale-cart{padding:12px 0 14px}.sale-cart.sale-cart>*{padding-inline:18px}.sale-cart .sale-scroll{padding-bottom:0}}

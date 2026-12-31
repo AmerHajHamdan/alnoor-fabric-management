@@ -58,6 +58,7 @@
 !/supabase-028-invoice-note.sql
 !/supabase-029-supplied-shop.sql
 !/supabase-030-item-shops.sql
+!/supabase-031-cut-extra.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/

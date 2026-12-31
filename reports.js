@@ -98,11 +98,12 @@ async function loadReport() {
   output.innerHTML = '<section class="card pos-panel"><div class="subtle">جارٍ حساب التقرير…</div></section>';
   try {
     const profitShops = reportState.chosen.size ? [] : shops.filter(shop => reportState.profit.has(shop.id));
-    const [report, profit, spending] = await Promise.all([callSales('sales_report', { p_shop_ids: shops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to, p_variant_ids: reportState.chosen.size ? [...reportState.chosen] : null }),
+    const [report, profit, spending, cuts] = await Promise.all([callSales('sales_report', { p_shop_ids: shops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to, p_variant_ids: reportState.chosen.size ? [...reportState.chosen] : null }),
       profitShops.length ? callSales('profit_report', { p_shop_ids: profitShops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to }) : null,
-      reportState.chosen.size ? null : callSales('expense_report', { p_shop_ids: shops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to })]);
+      reportState.chosen.size ? null : callSales('expense_report', { p_shop_ids: shops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to }),
+      callSales('cut_extra_report', { p_shop_ids: shops.map(shop => shop.id), p_from: reportState.from, p_to: reportState.to, p_variant_ids: reportState.chosen.size ? [...reportState.chosen] : null })]);
     if (request !== salesRequest || !output.isConnected) return;
-    drawReport(output, report, shops, profit, profitShops, spending);
+    drawReport(output, report, shops, profit, profitShops, spending, cuts);
   } catch (error) {
     if (request !== salesRequest || !output.isConnected) return;
     output.innerHTML = '<section class="card pos-panel"><button class="secondary-btn" id="report-retry">إعادة المحاولة</button></section>';
@@ -111,12 +112,13 @@ async function loadReport() {
   }
 }
 
-function drawReport(output, report, shops, profit, profitShops, spending) {
+function drawReport(output, report, shops, profit, profitShops, spending, cuts) {
   // Every expense of a shop, whoever paid it: the drawer, the treasury and the salaries.
   const sections = [['daily', 'يومية من الدرج'], ['logistics', 'لوجستية'], ['rent', 'الإيجارات'], ['services', 'خدمات وصيانة'], ['salaries', 'الرواتب والسلف المدفوعة']];
   const spentBy = new Map((spending || []).map(row => [row.shop_id, row]));
   const spentOf = (list, keys = sections.map(([key]) => key)) => list.reduce((sum, shop) => sum + keys.reduce((part, key) => part + toCents(spentBy.get(shop.id)[key] || 0), 0), 0);
   const tile = (label, value) => `<div class="cash-tile"><small>${label}</small><b>${value}</b></div>`;
+  const cutCost = list => list.reduce((sum, shop) => sum + toCents(cuts.shops.find(row => row.shop_id === shop.id)?.cost || 0), 0);
   const net = row => toCents(row.sold) - toCents(row.returned);
   const signed = cents => cents < 0 ? `<bdi dir="ltr">-${formatCents(-cents)}</bdi>` : formatCents(cents);
   const table = (title, heads, rows, empty) => `<section class="card pos-panel"><h2>${title}</h2><div class="table-wrap"><table><thead><tr>${heads.map(head => `<th>${head}</th>`).join('')}</tr></thead><tbody>${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${heads.length}">${empty}</td></tr>`}</tbody></table></div></section>`;
@@ -132,9 +134,9 @@ function drawReport(output, report, shops, profit, profitShops, spending) {
     const noSalaries = profitShops.some(shop => spentBy.get(shop.id).salaries === null);
     const gain = row => toCents(row.value) - toCents(row.cost);
     const money = cents => `${signed(cents)} د.ل`;
-    parts.push(`<section class="card pos-panel"><h2>الأرباح</h2><div class="cash-totals three">${tile('المبيعات', money(value))}${tile('سعر شرائها', money(cost))}${tile('الربح', money(value - cost))}${tile('المصاريف', money(spent))}${tile('الربح بعد المصاريف', money(value - cost - spent))}</div><div class="subtle">المصاريف تشمل الدرج والخزينة${noSalaries ? '، والرواتب غير محسوبة لأن حسابك لا يراها' : ' والرواتب والسلف'}، وتُحسب في يوم دفعها.</div>${unpriced ? `<div class="hint">مبيعات بقيمة ${money(unpriced)} لأصناف بلا سعر شراء، وهي غير داخلة في الربح. اكتب سعر شرائها من شاشة المخزون.</div>` : ''}</section>`);
+    parts.push(`<section class="card pos-panel"><h2>الأرباح</h2><div class="cash-totals three">${tile('المبيعات', money(value))}${tile('سعر شرائها', money(cost))}${tile('الربح', money(value - cost))}${tile('المصاريف', money(spent))}${tile('كلفة زيادة القص', money(cutCost(profitShops)))}${tile('الربح بعدهما', money(value - cost - spent - cutCost(profitShops)))}</div><div class="subtle">المصاريف تشمل الدرج والخزينة${noSalaries ? '، والرواتب غير محسوبة لأن حسابك لا يراها' : ' والرواتب والسلف'}، وتُحسب في يوم دفعها.</div>${unpriced ? `<div class="hint">مبيعات بقيمة ${money(unpriced)} لأصناف بلا سعر شراء، وهي غير داخلة في الربح. اكتب سعر شرائها من شاشة المخزون.</div>` : ''}</section>`);
     parts.push(table('ربح كل صنف', ['الصنف', 'الكمية', 'المبيعات', 'سعر الشراء', 'الربح (د.ل)'], profit.products.map(row => [escapeLiveText(`${row.code} · ${row.name}`), quantity(row.quantity, row.unit), signed(toCents(row.value)), ...(row.cost === null ? ['غير مسجّل', '—'] : [signed(toCents(row.cost)), signed(gain(row))])]), 'لا توجد مبيعات في هذه الفترة.'));
-    if (profitShops.length > 1) parts.push(table('ربح كل محل', ['المحل', 'الربح (د.ل)', 'المصاريف', 'بعد المصاريف'], profitShops.map(shop => { const row = profit.shops.find(item => item.shop_id === shop.id); return [escapeLiveText(receiptShopName(shop.name)), signed(gain(row)), formatCents(spentOf([shop])), signed(gain(row) - spentOf([shop]))]; }), ''));
+    if (profitShops.length > 1) parts.push(table('ربح كل محل', ['المحل', 'الربح (د.ل)', 'المصاريف', 'كلفة زيادة القص', 'بعدهما'], profitShops.map(shop => { const row = profit.shops.find(item => item.shop_id === shop.id); return [escapeLiveText(receiptShopName(shop.name)), signed(gain(row)), formatCents(spentOf([shop])), formatCents(cutCost([shop])), signed(gain(row) - spentOf([shop]) - cutCost([shop]))]; }), ''));
   }
   if (whole) {
     const methods = Object.entries(PAYMENT_LABELS).map(([method, label]) => { const [received, deposited, returned, refunded, spent] = [report.received, report.deposited, report.deposits_returned, report.refunded, report.spent].map(part => toCents(part[method] || 0)); return [label, received, deposited - returned, refunded, spent, received + deposited - returned - refunded - spent]; });
@@ -144,6 +146,15 @@ function drawReport(output, report, shops, profit, profitShops, spending) {
     parts.push(`<section class="card pos-panel"><div class="cash-totals three">${tile('مستحق على الزبائن الآن', moneyText(toCents(report.owed)))}${tile('أرصدة العملاء عندنا الآن', moneyText(toCents(report.deposits_held)))}${tile('عجز الصناديق', moneyText(-toCents(drawers.short)))}${tile('زيادة الصناديق', moneyText(toCents(drawers.over)))}${toCents(report.transfers_in) ? tile('مقبوض من محلات أخرى', moneyText(toCents(report.transfers_in))) : ''}${toCents(report.transfers_out) ? tile('مدفوع لمحلات أخرى', moneyText(toCents(report.transfers_out))) : ''}</div><div class="subtle">العجز والزيادة من ${drawers.closed} إقفال في الفترة. المستحق والأرصدة هما الموجود الآن كله، مهما كانت الفترة. إيداعات العملاء بعد طرح ما أُرجع منها، وليست مبيعات. مصاريف الخزينة والرواتب ودفعات الموردين والمحلات الأخرى غير داخلة في الجدول أعلاه.</div></section>`);
   } else parts.push('<div class="hint">اخترت أصنافًا محددة، فتظهر مبيعاتها فقط. المقبوضات والمصاريف تخص المحل كله ولا تتبع صنفًا.</div>');
   parts.push(table('الأصناف', ['الصنف / اللون', 'المباع', 'المرتجع', 'صافي القيمة (د.ل)'], report.items.map(item => [escapeLiveText(reportItemName(item)), quantity(item.sold_qty, item.unit), Number(item.returned_qty) ? quantity(item.returned_qty, item.unit) : '—', signed(net(item))]), 'لا توجد مبيعات في هذه الفترة.'));
+  // Length given above what was sold, at the cut.
+  if (cuts.lines) {
+    const metres = value => quantity(value, 'meter');
+    const cutTable = (title, head, rows, name) => table(title, [head, 'مرات القص', 'المباع', 'الزيادة', ...(cuts.costs ? ['كلفتها (د.ل)'] : [])], rows.map(row => [name(row), row.lines, metres(row.sold), metres(row.extra), ...(cuts.costs ? [row.cost === null ? 'غير مسجّلة' : formatCents(toCents(row.cost))] : [])]), '');
+    parts.push(`<section class="card pos-panel"><h2>زيادة القص</h2><div class="cash-totals three">${tile('مرات القص', cuts.lines)}${tile('أمتار الزيادة', metres(cuts.extra))}${cuts.costs ? tile('كلفتها بسعر الشراء', moneyText(toCents(cuts.cost))) : ''}</div><div class="subtle">أمتار خرجت من المخزون فوق المباع ولم يدفعها الزبون. تبقى محسوبة حتى لو أُرجعت البضاعة.${cuts.costs && Number(cuts.unpriced) ? ` منها ${metres(cuts.unpriced)} لأصناف بلا سعر شراء، فلا تدخل في الكلفة.` : ''}</div></section>`);
+    parts.push(cutTable('زيادة القص حسب الصنف', 'الصنف', cuts.products, row => escapeLiveText(`${row.code} · ${row.name}`)));
+    if (shops.length > 1) parts.push(cutTable('زيادة القص حسب المحل', 'المحل', cuts.shops, row => escapeLiveText(receiptShopName(shops.find(shop => shop.id === row.shop_id).name))));
+    parts.push(cutTable('زيادة القص حسب الموظف', 'الموظف', cuts.sellers, row => person(row.user_id)));
+  }
   if (shops.length > 1) parts.push(table('المحلات', ['المحل', 'الفواتير', 'صافي المبيعات (د.ل)'], shops.map(shop => { const row = report.shops.find(item => item.shop_id === shop.id) || { invoices: 0, sold: 0, returned: 0 }; return [escapeLiveText(shop.name), row.invoices, signed(net(row))]; }), ''));
   const collected = new Map((report.collectors || []).map(row => [row.user_id, toCents(row.total)]));
   const sellers = new Map(report.sellers.map(row => [row.user_id, row]));

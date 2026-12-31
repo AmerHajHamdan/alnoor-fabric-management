@@ -14,7 +14,7 @@ const LOG_TITLES = {
 };
 const LOG_FIELDS = {
   name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', shop_ids: 'يُباع في', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
-  payment_term_days: 'أيام السداد', notes: 'الملاحظات', note: 'الملاحظة', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', supplied_by_shop_id: 'بضاعته تأتي من', own_stock_only: 'يرى مخزون محله فقط', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة'
+  payment_term_days: 'أيام السداد', notes: 'الملاحظات', note: 'الملاحظة', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', supplied_by_shop_id: 'بضاعته تأتي من', own_stock_only: 'يرى مخزون محله فقط', cut_extra: 'زيادة القص', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة'
 };
 const LOG_PAGE = 200;
 let logState = null;
@@ -25,6 +25,7 @@ function logValue(key, value) {
   if (value === null || value === undefined || value === '') return key === 'archived_at' ? 'نشط' : '—';
   if (key === 'active') return value ? 'نشط' : 'موقوف';
   if (key === 'own_stock_only') return value ? 'نعم' : 'لا';
+  if (key === 'cut_extra') return Number(value) ? `${toTenths(value) * 10} سم` : 'بلا';
   if (key === 'archived_at') return 'مؤرشف';
   if (key === 'image_path') return 'صورة';
   if (['price_lyd', 'cost_lyd', 'amount', 'previous_purchases_lyd'].includes(key)) return moneyText(toCents(value));
