@@ -6,13 +6,13 @@ const saleCustomer = id => saleData.customers.find(row => row.id === id);
 function chooseSaleCustomer(id) { saleCart.customerId = id; dropUnusableDeposit(); drawSaleCart(); }
 const PERSON_ICON = 'M12 11a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.5-7 8-7s8 3 8 7';
 
-// The button in the corner under the invoice.
+// The button under the invoice; on a phone it stands above the items and above the payment, because the invoice is not beside them.
 function drawSaleCustomerButton() {
-  const button = document.getElementById('sale-customer-open');
-  if (!button) return;
   const customer = saleCustomer(saleCart.customerId);
-  button.innerHTML = `${menuIcon(PERSON_ICON, 20)}<b>${customer ? escapeLiveText(customer.name) : 'العميل'}</b>`;
-  button.onclick = () => showSaleCustomers(saleCart.customerId);
+  document.querySelectorAll('.sale-customer-open').forEach(button => {
+    button.innerHTML = `${menuIcon(PERSON_ICON, 20)}<b>${customer ? escapeLiveText(customer.name) : button.matches('.phone-customer') ? 'العميل: الحساب وتسديد الفواتير' : 'العميل'}</b>`;
+    button.onclick = () => showSaleCustomers(saleCart.customerId);
+  });
 }
 
 function showSaleCustomers(openId = '') {
