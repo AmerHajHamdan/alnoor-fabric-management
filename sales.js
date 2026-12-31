@@ -20,6 +20,7 @@ const SALES_ERRORS = {
   'payment exceeds balance': 'المبلغ أكبر من المتبقي على الفاتورة.',
   'invalid price': 'أدخل سعرًا أكبر من صفر، بمنزلتين بعد الفاصلة على الأكثر.',
   'price change not allowed': 'لا تملك صلاحية تغيير السعر في هذا المحل.',
+  'invalid card fee': 'عمولة البطاقة من 0 إلى 10%، بمنزلتين بعد الفاصلة على الأكثر.',
   'invalid cut extra': 'زيادة القص للمحل من 0 إلى 100 سم، بخطوات 10 سم.',
   'invalid customer': 'أدخل اسم العميل، وراجع طول الاسم والهاتف.',
   'phone already used': 'هذا الهاتف مسجل لعميل آخر في المحل. ابحث عنه بالرقم.',
@@ -937,15 +938,16 @@ window.renderLiveCash = async function () {
   try {
     const session = await loadOpenSession(shop.id);
     const codes = ['cash.open', 'cash.close', 'expense.create', 'expense.manage'];
-    const [totals, expenses, categories, history, staff, ...allowed] = await Promise.all([
+    const [totals, expenses, categories, history, staff, feeRate, ...allowed] = await Promise.all([
       session ? callSales('cash_session_totals', { p_session_id: session.id }) : null,
       session ? fetchAllRows(() => db.from('expenses').select('id,category_id,created_by,details,amount_lyd,method,created_at').eq('cash_session_id', session.id).order('created_at', { ascending: false }).order('id')) : [],
       fetchAllRows(() => db.from('expense_categories').select('id,name,active').eq('shop_id', shop.id).order('name').order('id')),
       db.from('cash_sessions').select('id,opened_by,opened_at,closed_at,closed_by,counted_cash_lyd,left_cash_lyd,difference_lyd,card_difference_lyd').eq('shop_id', shop.id).eq('state', 'closed').order('closed_at', { ascending: false }).limit(10).then(({ data, error }) => { if (error) throw error; return data; }),
       loadStaff(),
+      db.from('shops').select('card_fee_rate').eq('id', shop.id).single().then(({ data, error }) => { if (error) throw error; return Number(data.card_fee_rate); }),
       ...codes.map(code => mayInShop(shop.id, code))
     ]);
-    loaded = { shop, session, totals, expenses, categories, history, staff, may: Object.fromEntries(codes.map((code, index) => [code, allowed[index]])) };
+    loaded = { shop, session, totals, expenses, categories, history, staff, feeRate, may: Object.fromEntries(codes.map((code, index) => [code, allowed[index]])) };
   } catch (error) {
     if (request !== salesRequest || !document.getElementById('cash-screen')) return;
     document.getElementById('cash-screen').innerHTML = '<section class="card pos-panel"><div class="subtle">تعذر تحميل الصندوق.</div></section>';
@@ -957,6 +959,8 @@ window.renderLiveCash = async function () {
   drawCash();
 };
 
+// The bank's part of the card total; the server works it out again when closing.
+const cardFee = cents => Math.round(cents * Math.round(cashData.feeRate * 100) / 10000);
 const signedMoney = cents => cents === 0 ? 'مطابق' : cents > 0 ? `زيادة ${moneyText(cents)}` : `نقص ${moneyText(-cents)}`;
 
 function drawCash() {
@@ -996,7 +1000,7 @@ function drawCash() {
       confirmed = false;
       close.textContent = 'إقفال الصندوق';
       close.disabled = cash === null || card === null || left === null || left > cash;
-      document.getElementById('cash-close-summary').textContent = cash !== null && left > cash ? SALES_ERRORS['left cash too large'] : close.disabled ? 'عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.' : `يدخل كاش الخزينة ${moneyText(cash - left)} · النقد: ${signedMoney(cash - cents('expected_cash_lyd'))} · البطاقة: ${signedMoney(card - cents('expected_card_lyd'))}`;
+      document.getElementById('cash-close-summary').textContent = cash !== null && left > cash ? SALES_ERRORS['left cash too large'] : close.disabled ? 'عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.' : `يدخل كاش الخزينة ${moneyText(cash - left)} · النقد: ${signedMoney(cash - cents('expected_cash_lyd'))} · البطاقة: ${signedMoney(card - cents('expected_card_lyd'))}${cardFee(card) ? ` · عمولة البطاقة ${cashData.feeRate}%: ${moneyText(cardFee(card))}، ويبقى منها للمحل ${moneyText(card - cardFee(card))}` : ''}`;
     };
     document.getElementById('cash-counted').oninput = update;
     document.getElementById('card-counted').oninput = update;
@@ -1005,7 +1009,7 @@ function drawCash() {
       const [cash, card, left] = counted();
       if (!confirmed) { confirmed = true; close.textContent = 'تأكيد الإقفال'; return; }
       sendSalesForm(close, 'close_cash_session', { target_session_id: session.id, p_counted_cash_lyd: cash / 100, p_counted_card_lyd: card / 100, p_left_cash_lyd: left / 100 },
-        reload, result => `أُقفل الصندوق. النقد: ${signedMoney(toCents(result.cash_difference_lyd))} · البطاقة: ${signedMoney(toCents(result.card_difference_lyd))}. دخل كاش الخزينة ${moneyText(toCents(result.to_treasury_cash))}.`);
+        reload, result => `أُقفل الصندوق. النقد: ${signedMoney(toCents(result.cash_difference_lyd))} · البطاقة: ${signedMoney(toCents(result.card_difference_lyd))}. دخل كاش الخزينة ${moneyText(toCents(result.to_treasury_cash))}${toCents(result.card_fee) ? `، وخُصمت عمولة البطاقة ${moneyText(toCents(result.card_fee))}` : ''}.`);
     };
   }
   const expense = document.getElementById('live-expense-save');

@@ -59,6 +59,7 @@
 !/supabase-029-supplied-shop.sql
 !/supabase-030-item-shops.sql
 !/supabase-031-cut-extra.sql
+!/supabase-032-card-fee.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
