@@ -159,7 +159,7 @@ async function loadReceipt(invoiceId, paymentId) {
     { rule: true },
     ...lines.flatMap(line => [
       { text: `${ltrText(line.product_code_snapshot)} - ${line.product_name_snapshot} · ${ltrText(line.color_code_snapshot)} ${line.color_name_snapshot || ''}`, bold: true },
-      { label: `${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}`, value: formatCents(toCents(line.line_total_lyd)) }
+      { label: `${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}`, value: formatCents(toCents(line.line_total_lyd)) }
     ]),
     { rule: true },
     ...(cents.discount ? [{ label: 'المجموع', value: moneyText(cents.subtotal) }, { label: 'الخصم', value: moneyText(cents.discount) }] : []),
@@ -195,7 +195,7 @@ async function loadCutTicket(invoiceId) {
       const colour = line.color_name_snapshot && line.color_name_snapshot !== `اللون ${line.color_code_snapshot}` ? ` ${line.color_name_snapshot}` : '';
       return [
         { text: `${ltrText(line.product_code_snapshot)}${name}`, size: 30, bold: true },
-        { label: `اللون ${ltrText(line.color_code_snapshot)}${colour}`, value: `${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]}`, size: 34, bold: true },
+        { label: `اللون ${ltrText(line.color_code_snapshot)}${colour}`, value: `${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]}`, size: 34, bold: true },
         { rule: true }
       ];
     }),

@@ -18,7 +18,7 @@ let transferDraft = null;
 const transferShopName = id => transferState.shops.find(shop => shop.id === id)?.name || 'محل آخر';
 const transferColor = id => transferState.variants.get(id);
 const transferColorLabel = color => color ? `${escapeLiveText(color.product.code)} - ${escapeLiveText(color.product.name)} · ${escapeLiveText(color.color_code)} ${escapeLiveText(color.color_name)}` : 'لون غير متاح';
-const transferQuantity = (tenths, color) => `${formatQuantity(tenths, color?.unit)} ${INVENTORY_UNITS[color?.unit] || ''}`;
+const transferQuantity = (hundredths, color) => `${formatQuantity(hundredths, color?.unit)} ${INVENTORY_UNITS[color?.unit] || ''}`;
 const mayTransfer = shopId => transferState.allowed.has(shopId);
 // The names of the other shop's employees are not readable, so its own name stands in for them.
 const transferActor = (userId, shopId) => userId === window.AlnoorLiveContext.userId || transferState.staff.has(userId) ? staffName(transferState.staff, userId) : transferShopName(shopId);
@@ -45,7 +45,7 @@ window.renderLiveTransfers = async function () {
     loaded = {
       shops: names, products, staff, allowed,
       variants: new Map(variants.filter(row => byProduct.has(row.product_id)).map(row => [row.id, { ...row, product: byProduct.get(row.product_id) }])),
-      stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])),
+      stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toHundredths(row.quantity)])),
       rows: transfers.map(row => {
         const paid = payments.filter(payment => payment.transfer_id === row.id);
         const total = row.state === 'cancelled' ? 0 : toCents(row.value_lyd);
@@ -130,11 +130,11 @@ function drawTransferForm() {
     const box = field('transfer-draft-lines');
     box.innerHTML = draft.items.map(item => {
       const color = transferColor(item.id);
-      const short = item.tenths > available(item.id);
-      return `<div class="cart-item"><div class="cart-item-info"><b>${transferColorLabel(color)}</b><small>${transferQuantity(item.tenths, color)}${short ? ` · المتوفر ${transferQuantity(available(item.id), color)} فقط` : ''}</small></div><button class="secondary-btn" data-transfer-remove="${item.id}" aria-label="حذف ${transferColorLabel(color)}">حذف</button></div>`;
+      const short = item.hundredths > available(item.id);
+      return `<div class="cart-item"><div class="cart-item-info"><b>${transferColorLabel(color)}</b><small>${transferQuantity(item.hundredths, color)}${short ? ` · المتوفر ${transferQuantity(available(item.id), color)} فقط` : ''}</small></div><button class="secondary-btn" data-transfer-remove="${item.id}" aria-label="حذف ${transferColorLabel(color)}">حذف</button></div>`;
     }).join('') || '<div class="empty-cart">لم تُضف أصناف بعد.</div>';
     box.querySelectorAll('[data-transfer-remove]').forEach(button => button.onclick = () => { draft.items = draft.items.filter(item => item.id !== button.dataset.transferRemove); drawLines(); });
-    field('transfer-send').disabled = !draft.items.length || draft.items.some(item => item.tenths > available(item.id));
+    field('transfer-send').disabled = !draft.items.length || draft.items.some(item => item.hundredths > available(item.id));
   };
   drawLines();
 
@@ -151,12 +151,12 @@ function drawTransferForm() {
     const color = transferColor(field('transfer-color').value);
     if (!color) return showSalesMessage('اختر الصنف واللون.');
     const text = westernDigits(field('transfer-amount-out').value);
-    const tenths = (color.unit === 'piece' ? /^\d{1,6}$/ : /^\d{1,6}(\.\d)?$/).test(text) ? toTenths(text) : 0;
-    if (!tenths) return showSalesMessage(SALES_ERRORS['invalid quantity']);
+    const hundredths = (color.unit === 'piece' ? /^\d{1,6}$/ : /^\d{1,6}(\.\d{1,2})?$/).test(text) ? toHundredths(text) : 0;
+    if (!hundredths) return showSalesMessage(SALES_ERRORS['invalid quantity']);
     const line = draft.items.find(item => item.id === color.id);
-    if (tenths + (line?.tenths || 0) > available(color.id)) return showSalesMessage(`المتوفر من هذا اللون ${transferQuantity(available(color.id), color)}${line ? `، وفي التحويل ${transferQuantity(line.tenths, color)}` : ''}.`);
-    if (line) line.tenths += tenths;
-    else draft.items.push({ id: color.id, tenths });
+    if (hundredths + (line?.hundredths || 0) > available(color.id)) return showSalesMessage(`المتوفر من هذا اللون ${transferQuantity(available(color.id), color)}${line ? `، وفي التحويل ${transferQuantity(line.hundredths, color)}` : ''}.`);
+    if (line) line.hundredths += hundredths;
+    else draft.items.push({ id: color.id, hundredths });
     showSalesMessage();
     field('transfer-amount-out').value = '';
     drawLines();
@@ -167,7 +167,7 @@ function drawTransferForm() {
     if (field('transfer-amount-out').value.trim()) return showSalesMessage('كتبت كمية ولم تُضفها. اضغط «إضافة إلى التحويل» أو امسحها.');
     const value = free() ? 0 : readCents('transfer-price');
     if (value === null) return showSalesMessage(SALES_ERRORS['invalid amount']);
-    sendSalesForm(field('transfer-send'), 'send_transfer', { p_source_shop_id: draft.sourceId, p_destination_shop_id: draft.destinationId, p_items: draft.items.map(item => ({ variant_id: item.id, quantity: item.tenths / 10 })), p_value: value / 100, p_note: draft.note.trim(), p_request_id: crypto.randomUUID() },
+    sendSalesForm(field('transfer-send'), 'send_transfer', { p_source_shop_id: draft.sourceId, p_destination_shop_id: draft.destinationId, p_items: draft.items.map(item => ({ variant_id: item.id, quantity: item.hundredths / 100 })), p_value: value / 100, p_note: draft.note.trim(), p_request_id: crypto.randomUUID() },
       () => window.renderLiveTransfers(), result => {
         transferDraft = null;
         Object.assign(transferState, { creating: false, selectedId: result.id });
@@ -199,13 +199,13 @@ async function drawTransfer(row) {
   const source = escapeLiveText(transferShopName(row.source_shop_id));
   const destination = escapeLiveText(transferShopName(row.destination_shop_id));
   const actor = (userId, shopId) => escapeLiveText(transferActor(userId, shopId));
-  const shortage = row.state === 'received' && lines.some(line => toTenths(line.received_quantity) < toTenths(line.quantity));
+  const shortage = row.state === 'received' && lines.some(line => toHundredths(line.received_quantity) < toHundredths(line.quantity));
   const lineRows = lines.map(line => {
     const color = transferColor(line.variant_id);
-    const missing = row.state === 'received' ? toTenths(line.quantity) - toTenths(line.received_quantity) : 0;
-    return `<div class="invoice-line"><span>${transferColorLabel(color)}${missing ? `<small>وصل ${transferQuantity(toTenths(line.received_quantity), color)} · النقص ${transferQuantity(missing, color)}</small>` : ''}</span><b>${transferQuantity(toTenths(line.quantity), color)}</b></div>`;
+    const missing = row.state === 'received' ? toHundredths(line.quantity) - toHundredths(line.received_quantity) : 0;
+    return `<div class="invoice-line"><span>${transferColorLabel(color)}${missing ? `<small>وصل ${transferQuantity(toHundredths(line.received_quantity), color)} · النقص ${transferQuantity(missing, color)}</small>` : ''}</span><b>${transferQuantity(toHundredths(line.quantity), color)}</b></div>`;
   }).join('');
-  panel.innerHTML = `<div class="panel-head"><div><h2>تحويل رقم ${row.number}</h2><span class="subtle">من ${source} إلى ${destination}</span></div><span class="status">${TRANSFER_STATES[row.state]}</span></div><div class="subtle">أرسله ${actor(row.sent_by, row.source_shop_id)} · ${timeText(row.sent_at)}${row.state === 'received' && row.at_once ? '<br>دخل المحل المستلم فورًا بلا تأكيد' : row.state === 'received' ? `<br>استلمه ${actor(row.received_by, row.destination_shop_id)} · ${timeText(row.received_at)}` : ''}${row.state === 'cancelled' ? `<br>ألغاه ${actor(row.cancelled_by, row.source_shop_id)} · ${timeText(row.cancelled_at)}، وعادت الكمية إلى المخزن` : ''}</div>${row.note ? `<div class="subtle">ملاحظة الإرسال: ${escapeLiveText(row.note)}</div>` : ''}${row.receipt_note ? `<div class="subtle">ملاحظة الاستلام: ${escapeLiveText(row.receipt_note)}</div>` : ''}${shortage ? `<div class="hint">وصلت كمية أقل من المرسلة.${row.total ? ' قيمة التحويل بقيت كما اتُّفق عليها.' : ''}</div>` : ''}${lineRows}${row.total ? `<div class="cash-totals three">${tile('قيمة التحويل', row.total)}${tile('المدفوع', row.total - row.due)}${tile('المتبقي', row.due)}</div>` : ''}${receiving ? `<div class="return-box" data-form><h3>تأكيد الاستلام</h3><div class="subtle">اكتب ما وصل فعلًا من كل لون. اكتب 0 إذا لم يصل.</div>${lines.map(line => { const color = transferColor(line.variant_id); return `<div class="cart-item"><div class="cart-item-info"><b>${transferColorLabel(color)}</b><small>المرسل ${transferQuantity(toTenths(line.quantity), color)}</small></div><div class="qty"><input data-receive-line="${line.id}" inputmode="decimal" dir="ltr" aria-label="ما وصل من ${transferColorLabel(color)}"></div></div>`; }).join('')}<button class="secondary-btn" id="receive-all">وصلت كل الكميات</button><div class="field"><label for="receive-note">ملاحظة (اختياري)</label><input id="receive-note" maxlength="500"></div><div class="hint" id="receive-summary" role="status"></div><button class="primary-btn" id="receive-save" disabled>تأكيد الاستلام وإدخال الكمية</button></div>` : open ? '<div class="hint">ينتظر تأكيد الاستلام من المحل المستلم.</div>' : ''}${collecting ? `<div class="return-box" data-form><h3>تسجيل دفعة نقدية</h3><div class="subtle">سجّلها عندما تستلم النقد. تدخل صندوق ${source} وتخرج من صندوق ${destination} معًا، ويلزم أن يكون الصندوقان مفتوحين.</div><div class="field"><label for="transfer-pay-amount">المبلغ (د.ل)</label><input id="transfer-pay-amount" inputmode="decimal" dir="ltr" placeholder="${formatCents(row.due)}"></div><button class="primary-btn" id="transfer-pay">تسجيل الدفعة</button></div>` : row.due > 0 ? '<div class="subtle">يسجّل الدفعات المحل المرسل عندما يستلم النقد.</div>' : ''}${row.payments.length ? `<div class="collection-log"><h3>الدفعات</h3>${row.payments.map(payment => `<div class="collection-item"><span>نقدًا<small>${timeText(payment.created_at)} · ${actor(payment.paid_by, row.source_shop_id)}</small></span><b>${moneyText(toCents(payment.amount_lyd))}</b></div>`).join('')}</div>` : ''}${cancelling ? `<div data-form style="margin-top:14px"><button class="secondary-btn" id="transfer-cancel">إلغاء التحويل وإرجاع الكمية</button>${row.at_once ? '<div class="subtle">يمكن الإلغاء خلال 24 ساعة ما دامت البضاعة في المحل المستلم.</div>' : ''}</div>` : ''}`;
+  panel.innerHTML = `<div class="panel-head"><div><h2>تحويل رقم ${row.number}</h2><span class="subtle">من ${source} إلى ${destination}</span></div><span class="status">${TRANSFER_STATES[row.state]}</span></div><div class="subtle">أرسله ${actor(row.sent_by, row.source_shop_id)} · ${timeText(row.sent_at)}${row.state === 'received' && row.at_once ? '<br>دخل المحل المستلم فورًا بلا تأكيد' : row.state === 'received' ? `<br>استلمه ${actor(row.received_by, row.destination_shop_id)} · ${timeText(row.received_at)}` : ''}${row.state === 'cancelled' ? `<br>ألغاه ${actor(row.cancelled_by, row.source_shop_id)} · ${timeText(row.cancelled_at)}، وعادت الكمية إلى المخزن` : ''}</div>${row.note ? `<div class="subtle">ملاحظة الإرسال: ${escapeLiveText(row.note)}</div>` : ''}${row.receipt_note ? `<div class="subtle">ملاحظة الاستلام: ${escapeLiveText(row.receipt_note)}</div>` : ''}${shortage ? `<div class="hint">وصلت كمية أقل من المرسلة.${row.total ? ' قيمة التحويل بقيت كما اتُّفق عليها.' : ''}</div>` : ''}${lineRows}${row.total ? `<div class="cash-totals three">${tile('قيمة التحويل', row.total)}${tile('المدفوع', row.total - row.due)}${tile('المتبقي', row.due)}</div>` : ''}${receiving ? `<div class="return-box" data-form><h3>تأكيد الاستلام</h3><div class="subtle">اكتب ما وصل فعلًا من كل لون. اكتب 0 إذا لم يصل.</div>${lines.map(line => { const color = transferColor(line.variant_id); return `<div class="cart-item"><div class="cart-item-info"><b>${transferColorLabel(color)}</b><small>المرسل ${transferQuantity(toHundredths(line.quantity), color)}</small></div><div class="qty"><input data-receive-line="${line.id}" inputmode="decimal" dir="ltr" aria-label="ما وصل من ${transferColorLabel(color)}"></div></div>`; }).join('')}<button class="secondary-btn" id="receive-all">وصلت كل الكميات</button><div class="field"><label for="receive-note">ملاحظة (اختياري)</label><input id="receive-note" maxlength="500"></div><div class="hint" id="receive-summary" role="status"></div><button class="primary-btn" id="receive-save" disabled>تأكيد الاستلام وإدخال الكمية</button></div>` : open ? '<div class="hint">ينتظر تأكيد الاستلام من المحل المستلم.</div>' : ''}${collecting ? `<div class="return-box" data-form><h3>تسجيل دفعة نقدية</h3><div class="subtle">سجّلها عندما تستلم النقد. تدخل صندوق ${source} وتخرج من صندوق ${destination} معًا، ويلزم أن يكون الصندوقان مفتوحين.</div><div class="field"><label for="transfer-pay-amount">المبلغ (د.ل)</label><input id="transfer-pay-amount" inputmode="decimal" dir="ltr" placeholder="${formatCents(row.due)}"></div><button class="primary-btn" id="transfer-pay">تسجيل الدفعة</button></div>` : row.due > 0 ? '<div class="subtle">يسجّل الدفعات المحل المرسل عندما يستلم النقد.</div>' : ''}${row.payments.length ? `<div class="collection-log"><h3>الدفعات</h3>${row.payments.map(payment => `<div class="collection-item"><span>نقدًا<small>${timeText(payment.created_at)} · ${actor(payment.paid_by, row.source_shop_id)}</small></span><b>${moneyText(toCents(payment.amount_lyd))}</b></div>`).join('')}</div>` : ''}${cancelling ? `<div data-form style="margin-top:14px"><button class="secondary-btn" id="transfer-cancel">إلغاء التحويل وإرجاع الكمية</button>${row.at_once ? '<div class="subtle">يمكن الإلغاء خلال 24 ساعة ما دامت البضاعة في المحل المستلم.</div>' : ''}</div>` : ''}`;
 
   const reload = () => window.renderLiveTransfers();
   if (receiving) {
@@ -217,10 +217,10 @@ async function drawTransfer(row) {
         const line = lines.find(item => item.id === input.dataset.receiveLine);
         const text = westernDigits(input.value);
         if (!text) return { problem: 'اكتب ما وصل من كل لون.' };
-        if (!(transferColor(line.variant_id)?.unit === 'piece' ? /^\d{1,6}$/ : /^\d{1,6}(\.\d)?$/).test(text)) return { problem: SALES_ERRORS['invalid quantity'] };
-        if (toTenths(text) > toTenths(line.quantity)) return { problem: SALES_ERRORS['received more than sent'] };
-        if (toTenths(text) < toTenths(line.quantity)) missing += 1;
-        items.push({ line_id: line.id, quantity: toTenths(text) / 10 });
+        if (!(transferColor(line.variant_id)?.unit === 'piece' ? /^\d{1,6}$/ : /^\d{1,6}(\.\d{1,2})?$/).test(text)) return { problem: SALES_ERRORS['invalid quantity'] };
+        if (toHundredths(text) > toHundredths(line.quantity)) return { problem: SALES_ERRORS['received more than sent'] };
+        if (toHundredths(text) < toHundredths(line.quantity)) missing += 1;
+        items.push({ line_id: line.id, quantity: toHundredths(text) / 100 });
       }
       return { items, missing };
     };
@@ -232,7 +232,7 @@ async function drawTransfer(row) {
     };
     inputs.forEach(input => { input.oninput = update; });
     document.getElementById('receive-all').onclick = () => {
-      inputs.forEach(input => { const line = lines.find(item => item.id === input.dataset.receiveLine); input.value = formatQuantity(toTenths(line.quantity), transferColor(line.variant_id)?.unit); });
+      inputs.forEach(input => { const line = lines.find(item => item.id === input.dataset.receiveLine); input.value = formatQuantity(toHundredths(line.quantity), transferColor(line.variant_id)?.unit); });
       update();
     };
     save.onclick = () => sendSalesForm(save, 'receive_transfer', { p_transfer_id: row.id, p_items: read().items, p_note: document.getElementById('receive-note').value.trim() }, reload, () => 'تأكد الاستلام ودخلت الكمية إلى المخزن.');

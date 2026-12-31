@@ -105,7 +105,7 @@ function stockWorkbook() {
   const store = stockStore();
   if (!store) return showSalesMessage('اختر المخزن أولًا.');
   const { products, variants, stock } = stockImport.data;
-  const rows = products.filter(product => product.active).flatMap(product => variants.filter(color => color.product_id === product.id && color.active).map(color => [product.code, product.name, color.color_code, color.color_name, INVENTORY_UNITS[color.unit], (stock.get(`${store.warehouseId}:${color.id}`) || 0) / 10, '']));
+  const rows = products.filter(product => product.active).flatMap(product => variants.filter(color => color.product_id === product.id && color.active).map(color => [product.code, product.name, color.color_code, color.color_name, INVENTORY_UNITS[color.unit], (stock.get(`${store.warehouseId}:${color.id}`) || 0) / 100, '']));
   downloadWorkbook(`كشف كميات ${store.name}`, [
     { name: 'الكميات', rows: [['كود الصنف', 'اسم الصنف', 'رقم اللون', 'اسم اللون', 'الوحدة', 'الرصيد الآن', 'الكمية'], ...rows], widths: [14, 26, 12, 18, 10, 14, 14], numbers: [5, 6] },
     { name: 'شرح', rows: [['الشرح'], ['اكتب في عمود «الكمية» فقط. اللون الذي تتركه فارغًا لا يتغير.'], ['في الجرد: اكتب الموجود فعلًا، واكتب 0 إن نفد اللون. وفي البضاعة الواردة: اكتب ما وصل فقط.'], ['عمود «الرصيد الآن» للاطلاع ولا يُقرأ عند الاستيراد.']], widths: [95] }
@@ -228,14 +228,14 @@ function readStockRows() {
     const product = code ? findCode(data.products, 'code', code) : null;
     const colors = product ? data.variants.filter(row => row.product_id === product.id) : [];
     const variant = color ? findCode(colors, 'color_code', color) : colors.length === 1 ? colors[0] : null;
-    const tenths = importUnits(text, 1);
+    const hundredths = importUnits(text, 2);
     const problem = !code ? 'بلا كود صنف' : !product ? `الكود ${code} غير موجود في الأصناف` : !variant ? (color ? `اللون ${color} غير موجود في الصنف ${product.code}` : `حدّد لون الصنف ${product.code}`)
-      : tenths === null || (variant.unit === 'piece' && tenths % 10) ? 'الكمية غير مفهومة. المتر يقبل منزلة عشرية واحدة، والقطعة أعدادًا صحيحة'
-      : tenths < 0 ? 'الكمية سالبة' : kind === 'receipt' && !(variant.active && product.active) ? 'الصنف أو اللون موقوف' : '';
+      : hundredths === null || (variant.unit === 'piece' && hundredths % 100) ? 'الكمية غير مفهومة. المتر يقبل منزلتين عشريتين، والقطعة أعدادًا صحيحة'
+      : hundredths < 0 ? 'الكمية سالبة' : kind === 'receipt' && !(variant.active && product.active) ? 'الصنف أو اللون موقوف' : '';
     if (problem) { result.wrong.push([line, problem]); continue; }
-    if (kind === 'receipt' && !tenths) { result.empty++; continue; }
+    if (kind === 'receipt' && !hundredths) { result.empty++; continue; }
     const same = lines.get(variant.id);
-    if (same) { same.tenths += tenths; same.repeated = true; } else lines.set(variant.id, { variant, product, tenths, before: store ? data.stock.get(`${store.warehouseId}:${variant.id}`) || 0 : 0 });
+    if (same) { same.hundredths += hundredths; same.repeated = true; } else lines.set(variant.id, { variant, product, hundredths, before: store ? data.stock.get(`${store.warehouseId}:${variant.id}`) || 0 : 0 });
   }
   result.rows = [...lines.values()];
   result.repeated = result.rows.filter(row => row.repeated).length;
@@ -259,7 +259,7 @@ async function loadStockImport() {
     const same = stores.find(row => row.warehouseId === shop.warehouseId);
     if (same) { same.shops.push(receiptShopName(shop.name)); if (shop.id === branch) same.shopId = shop.id; } else stores.push({ warehouseId: shop.warehouseId, shopId: shop.id, name: window.AlnoorDemo.warehouses.find(row => row.id === shop.warehouseId)?.name || receiptShopName(shop.name), shops: [receiptShopName(shop.name)] });
   }
-  return { products, variants, stores, stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), costs: new Map(costs.map(row => [row.product_id, toCents(row.cost_lyd)])) };
+  return { products, variants, stores, stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toHundredths(row.quantity)])), costs: new Map(costs.map(row => [row.product_id, toCents(row.cost_lyd)])) };
 }
 const stockStore = () => stockImport.data.stores.find(row => row.warehouseId === stockImport.warehouse);
 
@@ -332,11 +332,11 @@ function drawStockCheck() {
     else {
       const plan = readStockRows();
       ({ wrong } = plan);
-      const after = row => kind === 'count' ? row.tenths : row.before + row.tenths;
+      const after = row => kind === 'count' ? row.hundredths : row.before + row.hundredths;
       const total = pick => { const units = Object.keys(INVENTORY_UNITS).filter(unit => plan.rows.some(row => row.variant.unit === unit)); return units.map(unit => `<bdi>${formatQuantity(plan.rows.filter(row => row.variant.unit === unit).reduce((sum, row) => sum + pick(row), 0), unit)}</bdi> ${INVENTORY_UNITS[unit]}`).join(' و') || '0'; };
       const moving = plan.rows.filter(row => after(row) !== row.before);
       const signed = row => { const change = after(row) - row.before; return `<bdi dir="ltr">${change > 0 ? '+' : ''}${formatQuantity(change, row.variant.unit)}</bdi>`; };
-      body = `<div class="cash-totals three">${tile('ألوان في الملف', plan.rows.length)}${tile(kind === 'count' ? 'مجموع الجرد' : 'مجموع الوارد', total(row => row.tenths))}${tile(kind === 'count' ? 'ألوان يتغير رصيدها' : 'رصيدها بعد الإضافة', kind === 'count' ? moving.length : total(after))}</div>
+      body = `<div class="cash-totals three">${tile('ألوان في الملف', plan.rows.length)}${tile(kind === 'count' ? 'مجموع الجرد' : 'مجموع الوارد', total(row => row.hundredths))}${tile(kind === 'count' ? 'ألوان يتغير رصيدها' : 'رصيدها بعد الإضافة', kind === 'count' ? moving.length : total(after))}</div>
         <div class="hint">${kind === 'count' ? 'رصيد كل لون في الملف يصبح كما في الملف، وما ليس في الملف لا يتغير. الأفضل أن يتم الجرد والمحل لا يبيع.' : 'تُضاف هذه الكميات إلى الرصيد الموجود. لا تُسجّل فاتورة مورد ولا يتغير مال الخزينة.'}${plan.empty ? ` أسطر بلا كمية: ${plan.empty}، ولن تتغير.` : ''}${plan.repeated ? ` ألوان مكتوبة في أكثر من سطر: ${plan.repeated}، وجُمعت كمياتها.` : ''}</div>
         ${table(['الصنف', 'اللون', 'الرصيد الآن', 'التغيير', 'يصبح'], moving.map(row => [escapeLiveText(`${row.product.code} - ${row.product.name}`), escapeLiveText(row.variant.color_name), formatQuantity(row.before, row.variant.unit), signed(row), `<b>${formatQuantity(after(row), row.variant.unit)}</b>`]), 50)}${plan.rows.length && !moving.length ? '<div class="hint">الجرد مطابق للرصيد. لا شيء للحفظ.</div>' : ''}`;
       ready = moving.length > 0;
@@ -400,7 +400,7 @@ async function runItemImport(rows) {
 // The same goods sent to the same warehouse with the same note get the same id, so a file chosen twice is not added twice.
 async function stockRequestId(rows, store) {
   const { kind, note, attempt } = stockImport;
-  const text = JSON.stringify([kind, store.warehouseId, note.trim(), kind === 'count' ? attempt : '', rows.map(row => `${row.variant.id}:${row.tenths}`).sort()]);
+  const text = JSON.stringify([kind, store.warehouseId, note.trim(), kind === 'count' ? attempt : '', rows.map(row => `${row.variant.id}:${row.hundredths}`).sort()]);
   const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
@@ -411,7 +411,7 @@ async function runStockImport(rows, store) {
   const done = await sendStockImport(async () => {
     const values = {
       p_shop_id: store.shopId, p_kind: kind, p_reason: stockImport.note.trim() || (kind === 'count' ? 'جرد من ملف Excel' : 'بضاعة واردة من ملف Excel'), p_request_id: await stockRequestId(rows, store),
-      p_rows: rows.map(row => ({ variant_id: row.variant.id, quantity: row.tenths / 10, expected: row.before / 10 }))
+      p_rows: rows.map(row => ({ variant_id: row.variant.id, quantity: row.hundredths / 100, expected: row.before / 100 }))
     };
     try { return await callSales('import_stock', values); } catch (error) {
       if (error.code) throw error;

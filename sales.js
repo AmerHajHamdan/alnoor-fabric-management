@@ -8,7 +8,7 @@ const SALES_ERRORS = {
   'shop is not active': 'المحل موقوف.',
   'invalid amount': 'أدخل مبلغًا صحيحًا، بمنزلتين عشريتين على الأكثر.',
   'invalid payment': 'أدخل مبلغًا أكبر من صفر، بمنزلتين عشريتين على الأكثر.',
-  'invalid quantity': 'الكمية غير صحيحة. المتر يقبل منزلة عشرية واحدة، والقطعة أعدادًا صحيحة.',
+  'invalid quantity': 'الكمية غير صحيحة. المتر يقبل منزلتين عشريتين، والقطعة أعدادًا صحيحة.',
   'invalid discount': 'الخصم أكبر من قيمة الأصناف.',
   'discount not allowed': 'لا تملك صلاحية الخصم.',
   'price changed': 'تغيّر سعر أحد الأصناف. راجع الإجمالي الجديد والدفع ثم احفظ مرة أخرى.',
@@ -21,7 +21,7 @@ const SALES_ERRORS = {
   'invalid price': 'أدخل سعرًا أكبر من صفر، بمنزلتين بعد الفاصلة على الأكثر.',
   'price change not allowed': 'لا تملك صلاحية تغيير السعر في هذا المحل.',
   'invalid card fee': 'عمولة البطاقة من 0 إلى 10%، بمنزلتين بعد الفاصلة على الأكثر.',
-  'invalid cut extra': 'زيادة القص للمحل من 0 إلى 100 سم، بخطوات 10 سم.',
+  'invalid cut extra': 'زيادة القص للمحل من 0 إلى 100 سم، بخطوات 5 سم.',
   'invalid customer': 'أدخل اسم العميل، وراجع طول الاسم والهاتف.',
   'phone already used': 'هذا الهاتف مسجل لعميل آخر في المحل. ابحث عنه بالرقم.',
   'deposit too low': 'المبلغ أكبر من رصيد العميل الآن. راجع الرصيد ثم حاول مرة أخرى.',
@@ -146,12 +146,14 @@ document.getElementById('branch').addEventListener('change', () => {
 const saveSaleCart = () => { try { sessionStorage.setItem(SALE_CART_KEY, JSON.stringify(saleCart)); } catch { /* the cart still works without storage */ } };
 function restoreSaleCart(shopId) {
   if (!saleCart) { try { saleCart = JSON.parse(sessionStorage.getItem(SALE_CART_KEY)); } catch { /* unreadable: start empty */ } }
+  // Carts kept from before centimetres counted in tenths of a metre.
+  for (const item of saleCart?.items || []) if ('tenths' in item) { item.hundredths = item.tenths * 10; if ('extra' in item) item.extra *= 10; delete item.tenths; }
   if (!saleCart || saleCart.userId !== window.AlnoorLiveContext.userId || (saleCart.shopId !== shopId && !saleCart.pending)) saleCart = emptySaleCart(shopId);
 }
 // A cart line may carry its own price for this sale only.
 const salePrice = item => item.price ?? toCents(saleData.variants.get(item.id).price_lyd);
-const saleLineCents = item => Math.round(item.tenths * salePrice(item) / 10);
-// What is given above the sold length at the cut, in tenths of a metre: the shop's usual, or what was set for this line.
+const saleLineCents = item => Math.round(item.hundredths * salePrice(item) / 100);
+// What is given above the sold length at the cut, in centimetres: the shop's usual, or what was set for this line.
 const saleExtra = item => saleData.variants.get(item.id).unit !== 'meter' ? 0 : item.extra ?? saleData.cutExtra;
 const saleStock = variantId => saleData.stock.get(`${saleData.shop.warehouseId}:${variantId}`) || 0;
 const saleSubtotal = () => saleCart.items.reduce((sum, item) => sum + saleLineCents(item), 0);
@@ -191,7 +193,7 @@ window.renderLivePOS = async function (message = '', done = null) {
     const known = variants.filter(variant => byProduct.has(variant.product_id)).sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
     for (const variant of known) byProduct.get(variant.product_id).colors.push(variant);
     // The chosen category stays from one sale to the next.
-    saleData = { shop, cutExtra: toTenths(cut.cut_extra), session, maySell, mayDiscount, deposits, categories, category: saleData?.category || '', products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
+    saleData = { shop, cutExtra: toHundredths(cut.cut_extra), session, maySell, mayDiscount, deposits, categories, category: saleData?.category || '', products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toHundredths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
   } catch (error) {
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     document.getElementById('sale-session').textContent = `تعذر تحميل نقطة البيع. ${salesErrorText(error)}`;
@@ -303,7 +305,7 @@ function addSaleItem(variant) {
   if (saleCart.pending) return showSalesMessage('أكمل حفظ الفاتورة الحالية أولًا.');
   if (!toCents(variant.price_lyd)) return showSalesMessage(SALES_ERRORS['item has no price']);
   const known = saleCart.items.find(row => row.id === variant.id);
-  if (!known) saleCart.items.push({ id: variant.id, tenths: 10 });
+  if (!known) saleCart.items.push({ id: variant.id, hundredths: 100 });
   saleDone = null;
   showSalesMessage();
   setSaleStep('items');
@@ -373,7 +375,7 @@ function showSaleKeypad(id, field, added = false) {
   const product = saleData.byProduct.get(variant.product_id);
   const listPrice = toCents(variant.price_lyd);
   const unit = INVENTORY_UNITS[variant.unit];
-  const read = values => ({ tenths: Number(values.quantity) ? toTenths(values.quantity) : 0, price: Number(values.price) ? toCents(values.price) : 0 });
+  const read = values => ({ hundredths: Number(values.quantity) ? toHundredths(values.quantity) : 0, price: Number(values.price) ? toCents(values.price) : 0 });
   // The extra is seen here only: it is not on the invoice, the receipt or the cutting ticket.
   let extra = saleExtra(item);
   const cuts = variant.unit === 'meter';
@@ -382,19 +384,19 @@ function showSaleKeypad(id, field, added = false) {
     about: `المتوفر ${formatQuantity(saleStock(id), variant.unit)} ${unit}`,
     extra: `<div class="sale-links">${otherWarehouses().length ? '<button class="sale-link" id="keypad-others">رصيده في المخازن الأخرى</button>' : ''}${added ? '' : '<button class="sale-link remove" id="keypad-remove">حذف من الفاتورة</button>'}</div>${cuts ? '<div class="keypad-extra" role="group" aria-label="زيادة القص"><span>زيادة القص</span><button class="sale-plain" data-extra="-1" aria-label="تقليل زيادة القص">−</button><b role="status" id="keypad-extra"></b><button class="sale-plain" data-extra="1" aria-label="رفع زيادة القص">+</button></div>' : ''}`,
     fields: [
-      { key: 'quantity', label: `الكمية (${unit})`, value: formatQuantity(item.tenths, variant.unit), pattern: variant.unit === 'piece' ? /^\d{0,5}$/ : /^\d{0,5}(\.\d?)?$/ },
+      { key: 'quantity', label: `الكمية (${unit})`, value: formatQuantity(item.hundredths, variant.unit), pattern: variant.unit === 'piece' ? /^\d{0,5}$/ : /^\d{0,5}(\.\d{0,2})?$/ },
       ...(saleData.mayDiscount ? [{ key: 'price', label: `سعر ال${unit} (د.ل)`, value: formatCents(salePrice(item)), pattern: /^\d{0,5}(\.\d{0,2})?$/ }] : [])
     ],
     field,
     reset: { label: `السعر الأصلي ${formatCents(listPrice)}`, values: { price: formatCents(listPrice) }, hidden: values => !saleData.mayDiscount || read(values).price === listPrice },
     check: values => {
-      const { tenths } = read(values);
+      const { hundredths } = read(values);
       const price = saleData.mayDiscount ? read(values).price : salePrice(item);
-      return { problem: !tenths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '', note: `المجموع ${moneyText(Math.round(tenths * price / 10))}${tenths + extra > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}` };
+      return { problem: !hundredths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '', note: `المجموع ${moneyText(Math.round(hundredths * price / 100))}${hundredths + extra > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}` };
     },
     done: values => {
-      const { tenths, price } = read(values);
-      item.tenths = tenths;
+      const { hundredths, price } = read(values);
+      item.hundredths = hundredths;
       if (extra === saleData.cutExtra) delete item.extra;
       else item.extra = extra;
       if (!saleData.mayDiscount || price === listPrice) delete item.price;
@@ -404,12 +406,12 @@ function showSaleKeypad(id, field, added = false) {
     cancel: () => { if (added) { saleCart.items = saleCart.items.filter(row => row !== item); drawSaleCart(); } }
   });
   const drawExtra = () => {
-    pad.querySelector('#keypad-extra').textContent = extra ? `${extra * 10} سم` : 'بلا';
+    pad.querySelector('#keypad-extra').textContent = extra ? `${extra} سم` : 'بلا';
     pad.querySelector('[data-extra="-1"]').disabled = !extra;
-    pad.querySelector('[data-extra="1"]').disabled = extra >= 200;
+    pad.querySelector('[data-extra="1"]').disabled = extra >= 2000;
   };
   if (cuts) {
-    pad.querySelectorAll('[data-extra]').forEach(button => button.onclick = () => { extra += Number(button.dataset.extra); drawExtra(); });
+    pad.querySelectorAll('[data-extra]').forEach(button => button.onclick = () => { extra = Math.max(0, extra + 5 * Number(button.dataset.extra)); drawExtra(); });
     drawExtra();
   }
   pad.querySelector('#keypad-remove')?.addEventListener('click', () => {
@@ -466,7 +468,7 @@ function drawSaleCart() {
     const variant = saleData.variants.get(item.id);
     const product = saleData.byProduct.get(variant.product_id);
     const name = `${escapeLiveText(product.name)} · ${escapeLiveText(variant.color_name || variant.color_code)}`;
-    const [changed, count] = [item.price !== undefined, `${formatQuantity(item.tenths, variant.unit)} ${INVENTORY_UNITS[variant.unit]}`];
+    const [changed, count] = [item.price !== undefined, `${formatQuantity(item.hundredths, variant.unit)} ${INVENTORY_UNITS[variant.unit]}`];
     return `<button class="sale-line" data-line="${item.id}" aria-label="${name}، ${count}، ${formatCents(saleLineCents(item))}. اضغط للتعديل أو الحذف"><span class="sale-line-info"><b>${name}</b><small><bdi>${escapeLiveText(product.code)}</bdi> · <strong><bdi>${count}</bdi></strong> × ${changed ? `<s>${formatCents(toCents(variant.price_lyd))}</s> ` : ''}${formatCents(salePrice(item))}</small><small class="sale-over" data-over="${item.id}" hidden>أكثر من الرصيد (${formatQuantity(saleStock(item.id), variant.unit)})</small></span><span class="item-sum">${formatCents(saleLineCents(item))}</span></button>`;
   }).join('');
   if (!saleCart.items.length && !saleCart.pending) delete saleCart.amounts.discount;
@@ -531,10 +533,10 @@ function updateSaleBalance() {
   if (paid.credit > 0) save.textContent = net > paid.credit ? 'دفع جزء وحفظ الباقي على الحساب' : 'حفظ الفاتورة على الحساب';
   showTotal(Math.max(0, net));
   // The goods in hand decide: selling more than the recorded stock is a note, and the balance goes below zero.
-  saleCart.items.forEach(item => { document.querySelector(`[data-over="${item.id}"]`).hidden = item.tenths + saleExtra(item) <= saleStock(item.id); });
+  saleCart.items.forEach(item => { document.querySelector(`[data-over="${item.id}"]`).hidden = item.hundredths + saleExtra(item) <= saleStock(item.id); });
   const problem = saleBlockReason()
     || (!saleCart.items.length && 'أضف صنفًا إلى الفاتورة.')
-    || (saleCart.items.some(item => !item.tenths) && SALES_ERRORS['invalid quantity'])
+    || (saleCart.items.some(item => !item.hundredths) && SALES_ERRORS['invalid quantity'])
     || (!valid && SALES_ERRORS['invalid amount'])
     || (net < 0 && SALES_ERRORS['invalid discount'])
     || (paid.deposit > saleDeposit() && SALES_ERRORS['deposit too low'])
@@ -544,7 +546,7 @@ function updateSaleBalance() {
     || (paid.credit > 0 && !saleCart.customerId && SALES_ERRORS['customer required']);
   document.getElementById('sale-balance').textContent = problem || '';
   save.disabled = Boolean(problem);
-  const ready = saleCart.items.length && saleCart.items.every(item => item.tenths);
+  const ready = saleCart.items.length && saleCart.items.every(item => item.hundredths);
   document.getElementById('sale-go').disabled = !ready;
   // On a phone the quantities are corrected behind this button, so it stays open even when one is missing.
   document.getElementById('sale-bar').hidden = !saleCart.items.length;
@@ -635,7 +637,7 @@ async function saveSale() {
     const { discount, paid, net } = saleBalance();
     saleCart.pending = {
       p_shop_id: saleCart.shopId, p_customer_id: saleCart.customerId || null,
-      p_items: saleCart.items.map(item => ({ variant_id: item.id, quantity: item.tenths / 10, cut_extra: saleExtra(item) / 10, ...(item.price === undefined ? {} : { unit_price: item.price / 100 }) })),
+      p_items: saleCart.items.map(item => ({ variant_id: item.id, quantity: item.hundredths / 100, cut_extra: saleExtra(item) / 100, ...(item.price === undefined ? {} : { unit_price: item.price / 100 }) })),
       p_discount: discount / 100,
       p_payments: ['deposit', 'cash', 'card', 'bank_transfer'].filter(method => paid[method] > 0).map(method => ({ method, amount: paid[method] / 100 })),
       p_expected_total: net / 100, p_request_id: crypto.randomUUID(), p_note: (saleCart.note || '').trim() || null
@@ -756,7 +758,7 @@ async function drawInvoice(invoice) {
   const mayDiscount = invoiceState.discountable.has(invoice.shop_id) && !invoice.returns.some(row => row.state !== 'rejected');
   const deposit = invoiceState.deposits.get(invoice.customer_id) || 0;
   const form = !mayCollect ? '' : blocked ? `<div class="hint">للتحصيل: ${blocked}</div>` : `<div data-form><h3>تحصيل دفعة</h3><div class="field"><label for="collect-amount">مبلغ الدفعة (د.ل)</label><input id="collect-amount" inputmode="decimal" dir="ltr" value="${formatCents(invoice.due)}"></div>${mayDiscount ? '<div class="field"><label for="collect-discount">خصم، مثل عمولة المسوق (د.ل، اختياري)</label><input id="collect-discount" inputmode="decimal" dir="ltr" placeholder="0"></div>' : ''}<div class="field"><label for="collect-method">طريقة الدفع</label><select id="collect-method">${paymentOptions()}${deposit ? `<option value="deposit">من رصيد العميل (${moneyText(deposit)})</option>` : ''}</select></div><div class="hint" id="collect-summary" role="status"></div><button class="primary-btn" id="collect-save">تسجيل الدفعة بتاريخ اليوم</button></div>`;
-  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'opening' ? 'سجّله' : 'البائع'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : `<div class="profile-actions"><button class="secondary-btn" data-print="">طباعة الإيصال</button><button class="secondary-btn" id="invoice-ticket">تذكرة القص</button></div><div class="invoice-note"><div class="field"><label for="invoice-note">ملاحظة على الفاتورة</label><input id="invoice-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(invoice.note || '')}"></div><button class="secondary-btn" id="invoice-note-save" disabled>حفظ الملاحظة</button></div>`}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toTenths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}${line.list_price_lyd ? ` · سعر خاص، الأصلي ${formatCents(toCents(line.list_price_lyd))}` : ''}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${METHOD_LABELS[payment.method]}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> <button class="secondary-btn" data-print="${payment.id}">سند قبض</button></span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
+  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'opening' ? 'سجّله' : 'البائع'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : `<div class="profile-actions"><button class="secondary-btn" data-print="">طباعة الإيصال</button><button class="secondary-btn" id="invoice-ticket">تذكرة القص</button></div><div class="invoice-note"><div class="field"><label for="invoice-note">ملاحظة على الفاتورة</label><input id="invoice-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(invoice.note || '')}"></div><button class="secondary-btn" id="invoice-note-save" disabled>حفظ الملاحظة</button></div>`}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}${line.list_price_lyd ? ` · سعر خاص، الأصلي ${formatCents(toCents(line.list_price_lyd))}` : ''}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${METHOD_LABELS[payment.method]}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> <button class="secondary-btn" data-print="${payment.id}">سند قبض</button></span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
   bindReturns(invoice, lines, returnLines);
   bindInvoiceNote(invoice);
   panel.querySelectorAll('[data-print]').forEach(button => button.onclick = () => window.printReceipt(button, invoice.id, button.dataset.print));
@@ -825,7 +827,7 @@ const paymentOptions = selected => Object.entries(PAYMENT_LABELS).map(([value, l
 const refundOptions = (invoice, selected) => `${paymentOptions(selected)}${invoice.customer_id ? `<option value="deposit" ${selected === 'deposit' ? 'selected' : ''}>يبقى رصيدًا للعميل</option>` : ''}`;
 
 // ---- Returns: requested on the invoice, completed by one approval ----
-const returnedTenths = (invoice, returnLines, lineId) => returnLines.filter(row => row.invoice_line_id === lineId && invoice.returns.find(request => request.id === row.return_id)?.state === 'completed').reduce((sum, row) => sum + toTenths(row.quantity), 0);
+const returnedHundredths = (invoice, returnLines, lineId) => returnLines.filter(row => row.invoice_line_id === lineId && invoice.returns.find(request => request.id === row.return_id)?.state === 'completed').reduce((sum, row) => sum + toHundredths(row.quantity), 0);
 const lineLabel = line => `${escapeLiveText(line.product_code_snapshot)} - ${escapeLiveText(line.product_name_snapshot)} · ${escapeLiveText(line.color_code_snapshot)} ${escapeLiveText(line.color_name_snapshot)}`;
 const refundFor = (invoice, value) => Math.max(0, value - invoice.due);
 const splitText = (invoice, value, toBalance) => {
@@ -834,14 +836,14 @@ const splitText = (invoice, value, toBalance) => {
 };
 // Same steps as request_return in the database, which has the final word.
 function returnValue(invoice, lines, returnLines, extra) {
-  const gross = lines.reduce((sum, line) => sum + Math.round(toCents(line.line_total_lyd) * (returnedTenths(invoice, returnLines, line.id) + (extra.get(line.id) || 0)) / toTenths(line.quantity)), 0);
+  const gross = lines.reduce((sum, line) => sum + Math.round(toCents(line.line_total_lyd) * (returnedHundredths(invoice, returnLines, line.id) + (extra.get(line.id) || 0)) / toHundredths(line.quantity)), 0);
   return Math.round(invoice.total * gross / toCents(invoice.subtotal_lyd)) - invoice.returned;
 }
 
 function returnSection(invoice, lines, returnLines) {
   const linesOf = request => returnLines.filter(row => row.return_id === request.id).map(row => {
     const line = lines.find(item => item.id === row.invoice_line_id);
-    return line ? `<div class="invoice-line"><span>${lineLabel(line)}</span><b>${formatQuantity(toTenths(row.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]}</b></div>` : '';
+    return line ? `<div class="invoice-line"><span>${lineLabel(line)}</span><b>${formatQuantity(toHundredths(row.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]}</b></div>` : '';
   }).join('');
   const pending = invoice.pendingReturn;
   let action = '';
@@ -849,7 +851,7 @@ function returnSection(invoice, lines, returnLines) {
     const value = toCents(pending.value_lyd);
     const refund = refundFor(invoice, value);
     action = `<div class="return-box" data-form><h3>طلب مرتجع لم يكتمل</h3><div class="subtle">طلبه ${escapeLiveText(staffName(invoiceState.staff, pending.requested_by))} · ${timeText(pending.created_at)}</div>${linesOf(pending)}<div class="subtle">السبب: ${escapeLiveText(pending.reason)}</div><div class="hint">قيمة المرتجع ${moneyText(value)}: ${splitText(invoice, value)}.</div>${invoiceState.returnable.has(invoice.shop_id) ? `${refund ? `<div class="field"><label for="return-method">طريقة رد المال</label><select id="return-method">${refundOptions(invoice, pending.refund_method)}</select></div>` : ''}<div class="field"><label for="return-note">ملاحظة (اختياري)</label><input id="return-note" maxlength="500"></div><div class="return-actions"><button class="primary-btn" id="return-approve">إتمام المرتجع</button><button class="secondary-btn" id="return-reject">رفض</button></div>` : ''}</div>`;
-  } else if (invoiceState.returnable.has(invoice.shop_id) && lines.some(line => returnedTenths(invoice, returnLines, line.id) < toTenths(line.quantity))) {
+  } else if (invoiceState.returnable.has(invoice.shop_id) && lines.some(line => returnedHundredths(invoice, returnLines, line.id) < toHundredths(line.quantity))) {
     action = '<button class="secondary-btn" id="return-start">إرجاع بضاعة</button><div id="return-form"></div>';
   }
   const decided = invoice.returns.filter(row => row.state !== 'pending');
@@ -878,7 +880,7 @@ function bindReturns(invoice, lines, returnLines) {
 
 function showReturnForm(invoice, lines, returnLines, reload) {
   document.getElementById('return-start').hidden = true;
-  const open = lines.map(line => ({ line, left: toTenths(line.quantity) - returnedTenths(invoice, returnLines, line.id) })).filter(row => row.left > 0);
+  const open = lines.map(line => ({ line, left: toHundredths(line.quantity) - returnedHundredths(invoice, returnLines, line.id) })).filter(row => row.left > 0);
   const box = document.getElementById('return-form');
   box.className = 'return-box';
   box.innerHTML = `<div data-form><h3>إرجاع بضاعة</h3>${open.map(({ line, left }) => `<div class="cart-item"><div class="cart-item-info"><b>${lineLabel(line)}</b><small>يمكن إرجاع ${formatQuantity(left, line.unit)} ${INVENTORY_UNITS[line.unit]}</small></div><div class="qty"><input data-return-line="${line.id}" inputmode="decimal" dir="ltr" placeholder="0" aria-label="كمية المرتجع من ${lineLabel(line)}"></div></div>`).join('')}<button class="secondary-btn" id="return-all">كل الكميات</button><div class="field"><label for="return-reason">السبب</label><input id="return-reason" maxlength="500" placeholder="مثال: عيب في القماش"></div><div class="field" id="return-refund" hidden><label for="return-request-method">طريقة رد المال</label><select id="return-request-method">${refundOptions(invoice, invoice.payments[0]?.method)}</select></div><div class="hint" id="return-summary" role="status"></div><button class="primary-btn" id="return-save" disabled>إتمام المرتجع</button></div>`;
@@ -888,9 +890,9 @@ function showReturnForm(invoice, lines, returnLines, reload) {
     for (const input of inputs) {
       const text = westernDigits(input.value) || '0';
       const { line, left } = open.find(row => row.line.id === input.dataset.returnLine);
-      if (!(line.unit === 'piece' ? /^\d{1,5}$/ : /^\d{1,5}(\.\d)?$/).test(text)) return { problem: SALES_ERRORS['invalid quantity'] };
-      if (toTenths(text) > left) return { problem: SALES_ERRORS['return quantity too large'] };
-      if (toTenths(text)) items.set(line.id, toTenths(text));
+      if (!(line.unit === 'piece' ? /^\d{1,5}$/ : /^\d{1,5}(\.\d{1,2})?$/).test(text)) return { problem: SALES_ERRORS['invalid quantity'] };
+      if (toHundredths(text) > left) return { problem: SALES_ERRORS['return quantity too large'] };
+      if (toHundredths(text)) items.set(line.id, toHundredths(text));
     }
     return items.size ? { items } : { problem: 'اكتب الكمية المرتجعة.' };
   };
@@ -920,7 +922,7 @@ function showReturnForm(invoice, lines, returnLines, reload) {
     if (!confirmed) { confirmed = true; save.textContent = 'تأكيد المرتجع'; return; }
     const refund = refundFor(invoice, returnValue(invoice, lines, returnLines, items));
     const toBalance = method.value === 'deposit';
-    sendSalesForm(save, 'record_return', { p_invoice_id: invoice.id, p_items: [...items].map(([line_id, tenths]) => ({ line_id, quantity: tenths / 10 })), p_reason: reason, p_refund_method: method.value, p_expected_refund: refund / 100, p_request_id: crypto.randomUUID() },
+    sendSalesForm(save, 'record_return', { p_invoice_id: invoice.id, p_items: [...items].map(([line_id, hundredths]) => ({ line_id, quantity: hundredths / 100 })), p_reason: reason, p_refund_method: method.value, p_expected_refund: refund / 100, p_request_id: crypto.randomUUID() },
       reload, result => returnDone(result, toBalance));
   };
   update();
@@ -1063,8 +1065,8 @@ async function renderSessionSales(shop, session) {
     if (!items.has(line.variant_id)) items.set(line.variant_id, { line, sold: 0, returned: 0, cents: 0 });
     return items.get(line.variant_id);
   };
-  for (const line of invoices.flatMap(invoice => invoice.invoice_lines)) { const row = item(line); row.sold += toTenths(line.quantity); row.cents += toCents(line.line_total_lyd); }
-  for (const line of returns.flatMap(row => row.return_lines)) item(line.invoice_lines).returned += toTenths(line.quantity);
+  for (const line of invoices.flatMap(invoice => invoice.invoice_lines)) { const row = item(line); row.sold += toHundredths(line.quantity); row.cents += toCents(line.line_total_lyd); }
+  for (const line of returns.flatMap(row => row.return_lines)) item(line.invoice_lines).returned += toHundredths(line.quantity);
   const people = new Map();
   for (const invoice of invoices) {
     const row = people.get(invoice.created_by) || { count: 0, cents: 0 };
@@ -1078,7 +1080,7 @@ async function renderSessionSales(shop, session) {
   const collected = sum(payments, 'amount_lyd') - sum(paid, 'amount_lyd');
   const tile = (label, cents) => `<div class="cash-tile"><small>${label}</small><b>${moneyText(cents)}</b></div>`;
   const table = (heads, rows) => `<div class="table-wrap"><table><thead><tr>${heads.map(head => `<th>${head}</th>`).join('')}</tr></thead><tbody>${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  const quantity = (tenths, unit) => tenths ? `${formatQuantity(tenths, unit)} ${INVENTORY_UNITS[unit]}` : '—';
+  const quantity = (hundredths, unit) => hundredths ? `${formatQuantity(hundredths, unit)} ${INVENTORY_UNITS[unit]}` : '—';
   const rows = [...items.values()].sort((a, b) => b.cents - a.cents);
   document.getElementById('session-sales').innerHTML = `<section class="card pos-panel"><div class="cash-totals">${tile('صافي المبيعات', sold - returned)}<div class="cash-tile"><small>عدد الفواتير</small><b>${invoices.length}</b></div>${tile('الخصم', discount)}${tile('المرتجعات', returned)}</div><h2>كيف دُفعت مبيعات الجلسة</h2>${returned ? '<div class="subtle">قبل طرح المرتجعات.</div>' : ''}<div class="cash-totals">${Object.entries(PAYMENT_LABELS).map(([method, label]) => tile(label, sum(paid.filter(row => row.method === method), 'amount_lyd'))).join('')}${paid.some(row => row.method === 'deposit') ? tile('من أرصدة العملاء', sum(paid.filter(row => row.method === 'deposit'), 'amount_lyd')) : ''}${tile('على الحساب', sold - sum(paid, 'amount_lyd'))}</div>${collected ? `<div class="hint">وحُصّل في هذه الجلسة ${moneyText(collected)} من فواتير أقدم. ليست من مبيعاتها.</div>` : ''}</section>`
     + (rows.length ? `<section class="card pos-panel"><h2>ما بيع في الجلسة</h2>${table(['الصنف / اللون', 'المباع', 'المرتجع', 'قيمة المباع (د.ل)'], [...rows.map(({ line, sold, returned, cents }) => [lineLabel(line), quantity(sold, line.unit), quantity(returned, line.unit), formatCents(cents)]), ['<b>المجموع قبل الخصم</b>', '', '', `<b>${formatCents(sold + discount)}</b>`]])}</section>` : '<section class="card pos-panel"><div class="subtle">لا توجد مبيعات في هذه الجلسة.</div></section>')

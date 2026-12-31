@@ -4,7 +4,7 @@ const MOVEMENT_LABELS = { receipt: 'إدخال', adjustment: 'تصحيح جرد'
 const INVENTORY_ERRORS = {
   'supplied by transfer': 'بضاعة هذا المحل تصل بالتحويل من المحل المورّد فقط. سجّل تحويلًا، أو اختر «جرد» لتصحيح الرصيد.',
   'stock changed since it was read': 'تغيّر الرصيد أثناء الجرد. راجع الرصيد الجديد ثم أعد إدخال الكمية المعدودة.',
-  'invalid quantity': 'الكمية غير صحيحة. المتر يقبل منزلة عشرية واحدة، والقطعة أعدادًا صحيحة.',
+  'invalid quantity': 'الكمية غير صحيحة. المتر يقبل منزلتين عشريتين، والقطعة أعدادًا صحيحة.',
   'item is not active': 'هذا اللون أو الصنف موقوف. أعد تفعيله قبل إدخال كمية.',
   'shop is not active': 'المحل موقوف.',
   'shop still has item': 'في محل أزلته بضاعة من هذا الصنف. حوّلها أو صحّح جردها إلى صفر أولًا، ثم أزل المحل.',
@@ -15,10 +15,10 @@ let inventoryState = { products: [], categories: [], category: '', editing: null
 let inventoryRequest = 0;
 
 const isManagement = () => window.AlnoorLiveContext.role === 'executive';
-// Quantities are summed in tenths so repeated additions never drift.
-const toTenths = value => Math.round(Number(value) * 10);
+// Quantities are summed in hundredths (centimetres) so repeated additions never drift.
+const toHundredths = value => Math.round(Number(value) * 100);
 // The hidden mark keeps the minus on the left of the number inside Arabic text.
-const formatQuantity = (tenths, unit) => `${tenths < 0 ? '\u200e' : ''}${unit === 'piece' ? tenths / 10 : (tenths / 10).toFixed(1)}`;
+const formatQuantity = (hundredths, unit) => `${hundredths < 0 ? '\u200e' : ''}${unit === 'piece' ? hundredths / 100 : (hundredths / 100).toFixed(hundredths % 10 ? 2 : 1)}`;
 const stockOf = (warehouseId, variantId) => inventoryState.stock.get(`${warehouseId}:${variantId}`) || 0;
 const colorsOf = productId => inventoryState.variants.filter(row => row.product_id === productId);
 const branchWarehouse = () => window.AlnoorDemo.shops.find(shop => shop.id === document.getElementById('branch').value)?.warehouseId || null;
@@ -111,7 +111,7 @@ window.renderInventory = async function () {
     ]);
     if (request !== inventoryRequest || !document.getElementById('inventory-list')) return;
     variants.sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
-    Object.assign(inventoryState, { products, variants, adjustable, categories, costs: new Map(costs.map(row => [row.product_id, toCents(row.cost_lyd)])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toTenths(row.quantity)])) });
+    Object.assign(inventoryState, { products, variants, adjustable, categories, costs: new Map(costs.map(row => [row.product_id, toCents(row.cost_lyd)])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toHundredths(row.quantity)])) });
   } catch (error) {
     if (request !== inventoryRequest || !document.getElementById('inventory-list')) return;
     document.getElementById('inventory-count').textContent = 'تعذر تحميل المخزون.';
@@ -411,8 +411,8 @@ function drawColor(product, color) {
   const read = () => {
     const shop = shops.find(row => row.id === document.getElementById('entry-shop').value);
     const text = fieldNumber('entry-quantity');
-    const valid = (color.unit === 'piece' ? /^\d{1,7}$/ : /^\d{1,7}(\.\d)?$/).test(text);
-    return { shop, kind: document.getElementById('entry-kind').value, quantity: valid ? toTenths(text) : null, before: shop ? stockOf(shop.warehouseId, color.id) : 0 };
+    const valid = (color.unit === 'piece' ? /^\d{1,7}$/ : /^\d{1,7}(\.\d{1,2})?$/).test(text);
+    return { shop, kind: document.getElementById('entry-kind').value, quantity: valid ? toHundredths(text) : null, before: shop ? stockOf(shop.warehouseId, color.id) : 0 };
   };
   const preview = () => {
     requestId = crypto.randomUUID();
@@ -429,7 +429,7 @@ function drawColor(product, color) {
     if (kind === 'count' && !reason) return showInventoryMessage('اكتب سبب تصحيح الجرد.');
     const unchanged = kind === 'count' && quantity === before;
     runInventoryAction(event.currentTarget, async () => {
-      const { error } = await db.rpc('record_stock_entry', { p_shop_id: shop.id, p_variant_id: color.id, p_kind: kind, p_quantity: quantity / 10, p_expected: before / 10, p_reason: reason, p_request_id: requestId });
+      const { error } = await db.rpc('record_stock_entry', { p_shop_id: shop.id, p_variant_id: color.id, p_kind: kind, p_quantity: quantity / 100, p_expected: before / 100, p_reason: reason, p_request_id: requestId });
       if (error) throw error;
     }, unchanged ? 'الجرد مطابق للرصيد، ولم تُسجّل حركة.' : 'سُجّلت الحركة وتحدّث الرصيد.');
   };
@@ -446,7 +446,7 @@ async function loadColorHistory(color) {
   const shopName = id => window.AlnoorDemo.shops.find(shop => shop.id === id)?.name || 'محل آخر على المخزن نفسه';
   const actor = id => id === window.AlnoorLiveContext.userId ? window.AlnoorLiveContext.label : people.data?.find(row => row.user_id === id)?.full_name || 'الإدارة';
   box.innerHTML = moves.data.map(move => {
-    const delta = toTenths(move.quantity_delta);
+    const delta = toHundredths(move.quantity_delta);
     return `<div class="collection-item"><span>${MOVEMENT_LABELS[move.movement_type] || move.movement_type} · ${escapeLiveText(shopName(move.shop_id))}<small>${new Date(move.created_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} · ${escapeLiveText(actor(move.actor_id))}${move.reason ? ` · ${escapeLiveText(move.reason)}` : ''}</small></span><b dir="ltr">${delta > 0 ? '+' : ''}${formatQuantity(delta, color.unit)}</b></div>`;
   }).join('') || 'لا توجد حركات بعد.';
 }

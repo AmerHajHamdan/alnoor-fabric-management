@@ -25,7 +25,7 @@ function logValue(key, value) {
   if (value === null || value === undefined || value === '') return key === 'archived_at' ? 'نشط' : '—';
   if (key === 'active') return value ? 'نشط' : 'موقوف';
   if (key === 'own_stock_only') return value ? 'نعم' : 'لا';
-  if (key === 'cut_extra') return Number(value) ? `${toTenths(value) * 10} سم` : 'بلا';
+  if (key === 'cut_extra') return Number(value) ? `${toHundredths(value)} سم` : 'بلا';
   if (key === 'card_fee_rate') return `${Number(value)}%`;
   if (key === 'archived_at') return 'مؤرشف';
   if (key === 'image_path') return 'صورة';

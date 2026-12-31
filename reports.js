@@ -125,7 +125,7 @@ function drawReport(output, report, shops, profit, profitShops, spending, cuts, 
   const signed = cents => cents < 0 ? `<bdi dir="ltr">-${formatCents(-cents)}</bdi>` : formatCents(cents);
   const table = (title, heads, rows, empty) => `<section class="card pos-panel"><h2>${title}</h2><div class="table-wrap"><table><thead><tr>${heads.map(head => `<th>${head}</th>`).join('')}</tr></thead><tbody>${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${heads.length}">${empty}</td></tr>`}</tbody></table></div></section>`;
   const person = userId => escapeLiveText(staffName(reportState.staff, userId));
-  const quantity = (value, unit) => `${formatQuantity(toTenths(value), unit)} ${INVENTORY_UNITS[unit]}`;
+  const quantity = (value, unit) => `${formatQuantity(toHundredths(value), unit)} ${INVENTORY_UNITS[unit]}`;
   const { sales } = report;
   const discount = toCents(sales.gross) - toCents(sales.sold);
   const whole = 'received' in report;
