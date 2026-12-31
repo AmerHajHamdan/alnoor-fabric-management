@@ -4,13 +4,13 @@ const LOG_KINDS = {
   customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'marketers.update', 'invoices.update']],
   employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'employee_details.insert', 'employee_details.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset']],
   shops: ['المحلات والمخازن', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update']],
-  backup: ['نسخ البيانات', ['backup.download']]
+  backup: ['نسخ البيانات', ['backup.download', 'past_sales.load']]
 };
 const LOG_TITLES = {
   'product_categories.insert': 'أُضيف تصنيف', 'product_categories.update': 'عُدّل تصنيف', 'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
   'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'marketers.update': 'عُدّل مسوق', 'invoices.update': 'عُدّلت ملاحظة فاتورة',
   'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'employee_details.insert': 'أُضيفت بيانات موظف', 'employee_details.update': 'عُدّلت بيانات موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف',
-  'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات'
+  'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات', 'past_sales.load': 'حُفظت المبيعات السابقة'
 };
 const LOG_FIELDS = {
   name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', shop_ids: 'يُباع في', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
@@ -46,11 +46,12 @@ function logEntries(rows) {
     const changes = row.event_type.endsWith('.update') || row.event_type === 'customers.opening_balance'
       ? Object.keys(LOG_FIELDS).filter(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)).map(key => `${LOG_FIELDS[key]}: ${logValue(key, before[key])} ← ${logValue(key, after[key])}`)
       : row.event_type === 'customers.import' ? [`جدد: ${after.added}، موجودون: ${after.skipped}، ديون: ${moneyText(toCents(after.owed || 0))}`]
+      : row.event_type === 'past_sales.load' ? [`${after.rows} سطر، المجموع: ${moneyText(toCents(after.amount))}`]
       : row.event_type === 'customers.insert' ? [names.get(after.shop_id), after.phone && `الهاتف: ${after.phone}`].filter(Boolean)
       : row.event_type === 'shop_memberships.insert' ? [`${names.get(after.shop_id) || 'محل'}، ${logValue('role', after.role)}`]
       : row.event_type === 'product_variants.insert' ? [`سعر البيع: ${moneyText(toCents(after.price_lyd))}`] : [];
     const color = row.event_type.startsWith('product_variants');
-    const subject = color || row.event_type === 'product_costs.update' ? names.get(after.product_id) : row.event_type === 'products.insert' || row.event_type === 'products.update' ? `${after.code} - ${after.name}` : row.event_type === 'backup.download' ? '' : after.name || after.full_name || names.get(row.entity_id);
+    const subject = color || row.event_type === 'product_costs.update' ? names.get(after.product_id) : row.event_type === 'products.insert' || row.event_type === 'products.update' ? `${after.code} - ${after.name}` : ['backup.download', 'past_sales.load'].includes(row.event_type) ? '' : after.name || after.full_name || names.get(row.entity_id);
     const shop = row.event_type === 'shop_memberships.update' ? names.get(after.shop_id) : '';
     const key = color ? [row.created_at, row.event_type, after.product_id, changes.join()].join('|') : row.id;
     if (!entries.has(key)) entries.set(key, { type: row.event_type, at: row.created_at, actor: row.actor_id, subject: [subject, shop].filter(Boolean).join(' · '), changes, colors: [] });

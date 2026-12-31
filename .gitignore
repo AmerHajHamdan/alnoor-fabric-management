@@ -17,6 +17,7 @@
 !/treasury.js
 !/expenses.js
 !/export.js
+!/past-sales.js
 !/sale-customer.js
 !/suppliers.js
 !/reports.js
@@ -62,6 +63,7 @@
 !/supabase-031-cut-extra.sql
 !/supabase-032-card-fee.sql
 !/supabase-033-five-cm.sql
+!/supabase-034-past-sales.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
