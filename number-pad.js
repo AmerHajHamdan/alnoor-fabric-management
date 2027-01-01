@@ -123,10 +123,9 @@ function setSignInWay(way) {
     field.inputMode = byNumber ? 'none' : mode;
     if (byNumber || /^\d*$/.test(field.value)) field.value = ''; // What was typed the other way; a saved email stays.
   }
-  const first = document.getElementById('auth-email');
-  if (byNumber) openInputPad(first); else first.focus();
+  if (!byNumber) document.getElementById('auth-email').focus();
 }
-function openNumberSignIn() { setSignInWay('number'); }
+setSignInWay('number'); // The pad opens when a field is touched, never by itself.
 document.querySelectorAll('#auth-ways button').forEach(button => { button.onclick = () => { showAuthMessage(''); setSignInWay(button.dataset.way); }; });
 document.addEventListener('click', event => {
   const input = event.target.closest?.('input[data-pad]');

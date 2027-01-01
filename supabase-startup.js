@@ -182,7 +182,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=57'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=58'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -220,16 +220,9 @@ async function restoreSession() {
     if (data.session && idleLeft() <= 0 && navigator.onLine) {
       localStorage.removeItem(IDLE_KEY);
       await db.auth.signOut({ scope: 'local' });
-      showAuthMessage('');
-      await scriptsReady;
-      return openNumberSignIn();
+      return showAuthMessage('');
     }
-    if (!data.session) {
-      showAuthMessage('');
-      // Nobody is signed in: the number pad is ready at once, on every device.
-      await scriptsReady;
-      return openNumberSignIn();
-    }
+    if (!data.session) return showAuthMessage('');
     await startApp(data.session.user);
   } catch (error) {
     await showLoadFailure(error);
