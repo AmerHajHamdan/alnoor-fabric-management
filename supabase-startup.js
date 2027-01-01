@@ -167,7 +167,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=52'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=53'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -209,7 +209,7 @@ async function restoreSession() {
 restoreSession();
 
 // ---- Customers (live) ----
-const CUSTOMER_COLUMNS = 'id,shop_id,name,phone,area,payment_term_days,marketer_id,notes,archived_at,created_at,previous_purchases_lyd,tags';
+const CUSTOMER_COLUMNS = 'id,shop_id,name,phone,area,payment_term_days,marketer_id,notes,archived_at,created_at,previous_purchases_lyd,tags,merged_into';
 const PAGE_SIZE = 1000;
 let liveCustomerState = { rows: [], invoices: [], paidByInvoice: new Map(), deposits: new Map(), collectable: new Set(), payable: new Set(), marketers: [], writableShops: new Set(), filter: 'active', selectedId: null };
 let liveCustomerRequest = 0;
@@ -293,7 +293,7 @@ window.renderLiveCustomers = async function () {
   const paidByInvoice = new Map();
   for (const payment of loaded.payments) paidByInvoice.set(payment.invoice_id, (paidByInvoice.get(payment.invoice_id) || 0) + toCents(payment.amount_lyd));
   Object.assign(liveCustomerState, {
-    rows: loaded.rows,
+    rows: loaded.rows.filter(row => !row.merged_into),
     invoices: loaded.invoices,
     paidByInvoice,
     deposits: depositEntries(loaded),
@@ -319,7 +319,7 @@ window.renderLiveCustomers = async function () {
     document.getElementById('live-customer-toolbar').insertAdjacentHTML('beforeend', '<button class="secondary-btn" id="customers-import">استيراد من أودو</button>');
     document.getElementById('customers-import').onclick = () => window.renderCustomerImport();
   }
-  const selected = loaded.rows.find(row => row.id === liveCustomerState.selectedId) || loaded.rows.find(row => matchesLiveFilter(row));
+  const selected = liveCustomerState.rows.find(row => row.id === liveCustomerState.selectedId) || liveCustomerState.rows.find(row => matchesLiveFilter(row));
   liveCustomerState.selectedId = selected?.id || null;
   if (selected) drawLiveCustomerProfile(selected.id);
   else drawLiveCustomerList();
@@ -415,12 +415,53 @@ function drawLiveCustomerProfile(customerId) {
     await window.renderLiveCustomers();
     showLiveMessage('حُفظ الدين السابق.');
   });
+  if (isManagement() && !customer.archived_at) drawCustomerMerge(customer);
   document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="primary-btn" id="live-customer-edit">تعديل العميل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>` : liveCustomerState.editableShops.has(customer.shop_id) && !customer.archived_at ? '<button class="primary-btn" id="live-customer-edit">تعديل العميل</button>' : '<span class="subtle">عرض فقط</span>';
   document.getElementById('live-customer-edit')?.addEventListener('click', () => showLiveCustomerForm(customer));
   if (canManage) {
     document.getElementById('live-customer-archive').onclick = () => toggleLiveCustomerArchive(customer);
   }
   drawLiveCustomerList();
+}
+
+// ---- One customer written twice ----
+function drawCustomerMerge(customer) {
+  const profile = document.getElementById('live-customer-profile');
+  profile.insertAdjacentHTML('beforeend', `<details id="merge-section"><summary>دمج اسم مكرر مع هذا العميل</summary><div class="field"><label for="merge-search">ابحث عن الاسم الثاني في المحل نفسه</label><input id="merge-search" placeholder="الاسم أو الهاتف" autocomplete="off"></div><div class="customer-list" id="merge-results"></div><div id="merge-form"></div></details>`);
+  const search = document.getElementById('merge-search');
+  const results = document.getElementById('merge-results');
+  const form = document.getElementById('merge-form');
+  const others = liveCustomerState.rows.filter(row => row.shop_id === customer.shop_id && row.id !== customer.id && !row.archived_at);
+  const line = row => `${row.phone || 'بدون هاتف'} · دين ${moneyText(liveCustomerTotals(row.id).due)}${liveDeposit(row.id) ? ` · رصيد ${moneyText(liveDeposit(row.id))}` : ''}`;
+  const confirmMerge = other => {
+    results.innerHTML = '';
+    const pair = [customer, other];
+    const sum = count => pair.reduce((total, row) => total + count(row), 0);
+    const marketers = [...new Set(pair.map(liveMarketer).filter(Boolean))];
+    form.className = 'return-box';
+    form.innerHTML = `${pair.map(row => `<div class="collection-item"><span>${escapeLiveText(row.name)}<small><bdi>${escapeLiveText(line(row))}</bdi></small></span></div>`).join('')}<div class="field"><label for="merge-keep">الاسم الذي يبقى</label><select id="merge-keep">${pair.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}${row.phone ? ` (${escapeLiveText(row.phone)})` : ''}</option>`).join('')}</select></div><div class="hint">بعد الدمج: الدين ${moneyText(sum(row => liveCustomerTotals(row.id).due))}، الرصيد ${moneyText(sum(row => liveDeposit(row.id)))}، الفواتير ${sum(row => liveCustomerTotals(row.id).invoices.filter(invoice => invoice.kind !== 'opening').length)}، المشتريات السابقة ${moneyText(sum(row => toCents(row.previous_purchases_lyd || 0)))}.${marketers.length > 1 ? ' لكل اسم مسوق مختلف، ويبقى مسوق الاسم الذي يبقى.' : ''} لا يمكن التراجع عن الدمج من البرنامج.</div><div class="return-actions"><button class="primary-btn" id="merge-save">دمج الاسمين</button><button class="secondary-btn" id="merge-cancel">إلغاء</button></div>`;
+    document.getElementById('merge-cancel').onclick = () => { form.className = ''; form.innerHTML = ''; search.value = ''; search.focus(); };
+    document.getElementById('merge-save').onclick = async event => {
+      const button = event.currentTarget;
+      const keep = pair.find(row => row.id === document.getElementById('merge-keep').value);
+      const gone = pair.find(row => row !== keep);
+      button.disabled = true;
+      showLiveMessage();
+      try { await callSales('merge_customers', { p_keep_id: keep.id, p_remove_id: gone.id }); } catch (error) { if (button.isConnected) { button.disabled = false; showLiveMessage(salesErrorText(error)); } return; }
+      if (!button.isConnected) return;
+      Object.assign(liveCustomerState, { selectedId: keep.id, filter: 'active' });
+      await window.renderLiveCustomers();
+      showLiveMessage(`دُمج «${gone.name}» مع «${keep.name}».`);
+    };
+  };
+  const list = () => {
+    const query = search.value.trim().toLowerCase();
+    form.className = ''; form.innerHTML = '';
+    const found = query ? others.filter(row => `${row.name} ${row.phone || ''}`.toLowerCase().includes(query)).slice(0, 8) : [];
+    results.innerHTML = found.map(row => `<button class="customer-row" data-merge="${row.id}"><span class="customer-row-info"><b>${escapeLiveText(row.name)}</b><small><bdi>${escapeLiveText(line(row))}</bdi></small></span></button>`).join('') || (query ? '<div class="empty-cart">لا توجد نتائج.</div>' : '');
+    results.querySelectorAll('[data-merge]').forEach(button => button.onclick = () => confirmMerge(others.find(row => row.id === button.dataset.merge)));
+  };
+  search.oninput = list;
 }
 
 // ---- Money the customer left with the shop ----

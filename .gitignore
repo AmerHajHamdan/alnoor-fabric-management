@@ -64,6 +64,7 @@
 !/supabase-032-card-fee.sql
 !/supabase-033-five-cm.sql
 !/supabase-034-past-sales.sql
+!/supabase-035-merge-customers.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/
