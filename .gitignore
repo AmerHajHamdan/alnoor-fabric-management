@@ -68,6 +68,8 @@
 !/supabase-036-workers.sql
 !/supabase-037-faster-lists.sql
 !/supabase-038-supplier-accounts.sql
+!/supabase-039-settings.sql
+!/settings.js
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/

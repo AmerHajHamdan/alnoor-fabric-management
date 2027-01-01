@@ -25,7 +25,8 @@ const MENU_PAGES = [
   { page: 'الإيصالات والطباعة', needs: ['shop.settings'] },
   { page: 'الفروع والمخازن', name: 'المحلات والمخازن', needs: ['users.manage'] },
   { page: 'سجل التغييرات', needs: ['users.manage'] },
-  { page: 'نسخة من البيانات', needs: ['users.manage'] }
+  { page: 'نسخة من البيانات', needs: ['users.manage'] },
+  { page: 'الإعدادات', needs: ['users.manage'] }
 ];
 // The screen of icons: page, colour group, and its drawing where the list above has none.
 const MENU_TILES = [
@@ -45,10 +46,12 @@ const MENU_TILES = [
   ['الفروع والمخازن', 'other', 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6'],
   ['الإيصالات والطباعة', 'other', 'M7 9V3h10v6M7 18H4V9h16v9h-3M7 14h10v7H7z'],
   ['سجل التغييرات', 'other', 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'],
-  ['نسخة من البيانات', 'other', 'M12 3v11M8 10l4 4 4-4M4 17v4h16v-4']
+  ['نسخة من البيانات', 'other', 'M12 3v11M8 10l4 4 4-4M4 17v4h16v-4'],
+  ['الإعدادات', 'other', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM9 19.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z']
 ];
 let menuCan = () => true;
 let menuPages = [];
+let menuWaiting = [];
 
 function loadMenuPermissions({ data, error }) {
   const { role } = window.AlnoorLiveContext;
@@ -85,7 +88,9 @@ window.renderIconHome = async function () {
   const request = ++salesRequest;
   if (branchNarrowed) { document.getElementById('branch').value = 'all'; branchNarrowed = false; }
   markPage('');
-  const tiles = MENU_TILES.map(([page, tone, icon]) => ({ tone, item: menuPages.find(row => row.page === page), icon })).filter(tile => tile.item);
+  // Management reaches these through the settings.
+  const inside = menuPages.some(item => item.page === 'الإعدادات') ? SETTINGS_LINKS.filter(link => link.inside).map(link => link.page) : [];
+  const tiles = MENU_TILES.filter(([name]) => !inside.includes(name)).map(([page, tone, icon]) => ({ tone, item: menuPages.find(row => row.page === page), icon })).filter(tile => tile.item);
   const withSales = menuPages.some(item => item.page === 'الرئيسية');
   const page = document.querySelector('.page');
   page.innerHTML = `<div class="icon-home${tiles.length < 7 ? ' few' : ''}" id="icon-home">${withSales ? `<button type="button" class="icon-day" id="icon-day">${['مبيعات اليوم', 'المقبوض اليوم', 'على الحساب اليوم'].map(label => `<span><small>${label}</small><b>…</b></span>`).join('')}<em>تفاصيل اليوم</em></button>` : ''}<div class="icon-grid">${tiles.map(({ item, tone, icon }) => `<button type="button" class="icon-tile" data-tile="${item.page}"><span class="icon-box ${tone}">${menuIcon(icon || item.icon, 42)}</span><span>${item.short || item.name || item.page}</span></button>`).join('')}</div></div>`;
@@ -101,8 +106,9 @@ window.renderIconHome = async function () {
     const values = today ? [today.net, today.kept.cash + today.kept.card + today.kept.bank_transfer, today.onCredit].map(formatCents) : ['—', '—', '—'];
     page.querySelectorAll('.icon-day b').forEach((box, index) => { box.textContent = values[index]; });
   }
+  menuWaiting = today?.waiting || [];
   for (const button of page.querySelectorAll('[data-tile]')) {
-    const count = today ? today.waiting.filter(row => row.page === button.dataset.tile).length : 0;
+    const count = menuWaiting.filter(row => (inside.includes(row.page) ? 'الإعدادات' : row.page) === button.dataset.tile).length;
     if (count) button.querySelector('.icon-box').insertAdjacentHTML('beforeend', `<i aria-label="ينتظرك ${count}">${count}</i>`);
   }
 };
@@ -128,6 +134,7 @@ async function quickSignOut() {
   if (window.AlnoorLiveContext.role !== 'executive') { try { sessionStorage.setItem(NEXT_EMPLOYEE_KEY, '1'); } catch { /* the pad opens by touching the field */ } }
   // The server is told, but a slow or missing connection does not keep anyone signed in on this device.
   await Promise.race([db.auth.signOut({ scope: 'local' }).catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))]);
+  localStorage.removeItem(IDLE_KEY);
   localStorage.removeItem(`sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`);
   window.location.reload();
 }

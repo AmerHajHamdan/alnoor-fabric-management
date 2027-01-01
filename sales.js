@@ -11,6 +11,7 @@ const SALES_ERRORS = {
   'invalid quantity': 'الكمية غير صحيحة. المتر يقبل منزلتين عشريتين، والقطعة أعدادًا صحيحة.',
   'invalid discount': 'الخصم أكبر من قيمة الأصناف.',
   'discount not allowed': 'لا تملك صلاحية الخصم.',
+  'discount above limit': 'الخصم أكبر من المسموح لك. اطلبه من المدير أو الإدارة.',
   'price changed': 'تغيّر سعر أحد الأصناف. راجع الإجمالي الجديد والدفع ثم احفظ مرة أخرى.',
   'insufficient stock': 'الكمية المطلوبة أكبر من المتوفر الآن. راجع كميات الفاتورة.',
   'item is not active': 'أحد الأصناف أُوقف. احذفه من الفاتورة.',
@@ -160,6 +161,18 @@ const saleLineCents = item => Math.round(item.hundredths * salePrice(item) / 100
 const saleExtra = item => saleData.variants.get(item.id).unit !== 'meter' ? 0 : item.extra ?? saleData.cutExtra;
 const saleStock = variantId => saleData.stock.get(`${saleData.shop.warehouseId}:${variantId}`) || 0;
 const saleSubtotal = () => saleCart.items.reduce((sum, item) => sum + saleLineCents(item), 0);
+// What is taken off the list prices and off the whole, against the most this employee may give. The database checks it again.
+function discountProblem(discount) {
+  const limit = saleData.discountLimit;
+  if (limit === null) return '';
+  let [full, off] = [0, discount];
+  for (const item of saleCart.items) {
+    const list = Math.round(item.hundredths * toCents(saleData.variants.get(item.id).price_lyd) / 100);
+    full += Math.max(list, saleLineCents(item));
+    off += Math.max(0, list - saleLineCents(item));
+  }
+  return off > Math.round(full * Math.round(limit * 100) / 10000) ? `أعلى خصم مسموح لك ${Number(limit)}%، مع تخفيض الأسعار.` : '';
+}
 
 window.renderLivePOS = async function (message = '', done = null) {
   const request = ++salesRequest;
@@ -178,7 +191,7 @@ window.renderLivePOS = async function (message = '', done = null) {
   document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><button class="sale-plain sale-customer-open phone-customer"></button><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><input id="sale-search" aria-label="بحث في الأصناف" placeholder="اكتب رقم الصنف أو اسمه أو اللون"><div class="category-chips" id="sale-chips" hidden></div><p class="sale-note" id="sale-count" role="status"></p><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
   showSalesMessage(message);
   try {
-    const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories, { data: cut, error: cutError }] = await Promise.all([
+    const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories, discountLimit, { data: cut, error: cutError }] = await Promise.all([
       fetchAllRows(() => db.from('products').select('id,code,name,image_path,category_id,shop_ids').eq('company_id', window.AlnoorLiveContext.companyId).eq('active', true).order('code').order('id')),
       fetchAllRows(() => db.from('product_variants').select('id,product_id,color_code,color_name,unit,price_lyd,active').eq('active', true).order('id')),
       fetchAllRows(() => db.from('stock_levels').select('warehouse_id,variant_id,quantity').order('warehouse_id').order('variant_id')),
@@ -188,6 +201,7 @@ window.renderLivePOS = async function (message = '', done = null) {
       mayInShop(shop.id, 'sale.discount'),
       loadDeposits([shop.id]),
       loadCategories(),
+      callSales('user_discount_limit', { p_shop_id: shop.id }),
       db.from('shops').select('cut_extra').eq('id', shop.id).single()
     ]);
     if (cutError) throw cutError;
@@ -196,7 +210,7 @@ window.renderLivePOS = async function (message = '', done = null) {
     const known = variants.filter(variant => byProduct.has(variant.product_id)).sort((a, b) => a.color_code.localeCompare(b.color_code, 'en', { numeric: true }));
     for (const variant of known) byProduct.get(variant.product_id).colors.push(variant);
     // The chosen category stays from one sale to the next.
-    saleData = { shop, cutExtra: toHundredths(cut.cut_extra), session, maySell, mayDiscount, deposits, categories, category: saleData?.category || '', products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toHundredths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
+    saleData = { shop, cutExtra: toHundredths(cut.cut_extra), session, maySell, mayDiscount, discountLimit, deposits, categories, category: saleData?.category || '', products: [...byProduct.values()].filter(product => product.colors.length), byProduct, variants: new Map(known.map(variant => [variant.id, variant])), stock: new Map(stock.map(row => [`${row.warehouse_id}:${row.variant_id}`, toHundredths(row.quantity)])), customers: customers.filter(customer => !customer.archived_at) };
   } catch (error) {
     if (request !== salesRequest || !document.getElementById('sale-screen')) return;
     document.getElementById('sale-session').textContent = `تعذر تحميل نقطة البيع. ${salesErrorText(error)}`;
@@ -340,7 +354,8 @@ function showSaleKeypad(id, field, added = false) {
     check: values => {
       const { hundredths } = read(values);
       const price = saleData.mayDiscount ? read(values).price : salePrice(item);
-      return { problem: !hundredths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : '', note: `المجموع ${moneyText(Math.round(hundredths * price / 100))}${hundredths + extra > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}` };
+      const lowest = saleData.discountLimit === null ? 0 : Math.ceil(listPrice * (10000 - Math.round(saleData.discountLimit * 100)) / 10000);
+      return { problem: !hundredths ? 'اكتب الكمية.' : !price ? 'اكتب السعر.' : price < lowest ? `أقل سعر مسموح لك ${formatCents(lowest)}.` : '', note: `المجموع ${moneyText(Math.round(hundredths * price / 100))}${hundredths + extra > saleStock(id) ? ' · أكثر من الرصيد المسجل' : ''}` };
     },
     done: values => {
       const { hundredths, price } = read(values);
@@ -381,7 +396,7 @@ function showDiscountKeypad() {
     about: `المجموع ${moneyText(subtotal)}`,
     fields: [{ key: 'discount', label: 'الخصم (د.ل)', value: saleDiscount() ? formatCents(saleDiscount()) : '', pattern: /^\d{0,6}(\.\d{0,2})?$/ }],
     reset: { label: 'بلا خصم', values: { discount: '' }, hidden: values => !read(values) },
-    check: values => ({ problem: read(values) > subtotal ? SALES_ERRORS['invalid discount'] : '', note: `المطلوب ${moneyText(subtotal - read(values))}` }),
+    check: values => ({ problem: read(values) > subtotal ? SALES_ERRORS['invalid discount'] : discountProblem(read(values)), note: `المطلوب ${moneyText(subtotal - read(values))}` }),
     done: values => {
       if (read(values)) saleCart.amounts.discount = formatCents(read(values));
       else delete saleCart.amounts.discount;
@@ -487,6 +502,7 @@ function updateSaleBalance() {
     || (saleCart.items.some(item => !item.hundredths) && SALES_ERRORS['invalid quantity'])
     || (!valid && SALES_ERRORS['invalid amount'])
     || (net < 0 && SALES_ERRORS['invalid discount'])
+    || (!saleCart.pending && discountProblem(saleDiscount()))
     || (paid.deposit > saleDeposit() && SALES_ERRORS['deposit too low'])
     || (left > 0 && !saleCart.split && 'اختر طريقة الدفع.')
     || (left > 0 && `باقي ${moneyText(left)} غير موزع على وسائل الدفع.`)
@@ -963,7 +979,7 @@ function drawCash() {
 
   const activeCategories = categories.filter(row => row.active);
   const categoryName = id => categories.find(row => row.id === id)?.name || 'بلا تصنيف';
-  screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot"></span><span>الصندوق مفتوح منذ ${timeText(session.opened_at)} · فتحه ${escapeLiveText(staffName(staff, session.opened_by))}</span></div><div class="profile-actions" style="margin:10px 0"><button class="primary-btn" data-session-sales="${session.id}">مبيعات هذه الجلسة</button></div><div class="cash-totals">${tile('رصيد الافتتاح', cents('opening_cash'))}${tile('مقبوض نقدًا', cents('cash_in'))}${tile('مقبوض بالبطاقة', cents('card_in'))}${tile('حوالات بنكية', cents('bank_in'))}${[['cash_deposits', 'إيداعات عملاء نقدًا'], ['card_deposits', 'إيداعات عملاء بالبطاقة'], ['bank_deposits', 'إيداعات عملاء بحوالة'], ['cash_deposits_out', 'أُرجع من الأرصدة نقدًا'], ['card_deposits_out', 'أُرجع من الأرصدة بالبطاقة'], ['bank_deposits_out', 'أُرجع من الأرصدة بحوالة']].map(([key, label]) => cents(key) ? tile(label, cents(key)) : '').join('')}</div><div class="cash-totals three">${tile('مصاريف نقدية', cents('cash_expenses'))}${tile('مردود للزبائن نقدًا', cents('cash_refunds'))}${cents('transfers_in') ? tile('مقبوض من محلات أخرى', cents('transfers_in')) : ''}${cents('transfers_out') ? tile('مدفوع لمحلات أخرى', cents('transfers_out')) : ''}${tile('النقد المتوقع في الدرج', cents('expected_cash_lyd'))}</div>${may['cash.close'] ? `<div data-form><h3>إقفال الصندوق</h3><div class="field"><label for="cash-counted">النقد المعدود (د.ل)</label><input id="cash-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="card-counted">إجمالي البطاقة من جهاز البطاقات (د.ل)</label><input id="card-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="cash-left">النقد الذي يبقى في الدرج للغد (د.ل)</label><input id="cash-left" inputmode="decimal" dir="ltr"></div><div class="hint" id="cash-close-summary" role="status">عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.</div><button class="primary-btn" id="cash-close-save" disabled>إقفال الصندوق</button></div>` : ''}</section><section class="card pos-panel">${may['expense.create'] ? `<div data-form><h2>مصروف يومي من الدرج</h2><div class="field"><label for="live-expense-category">التصنيف</label><select id="live-expense-category"><option value="">بلا تصنيف</option>${activeCategories.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')}</select></div><div class="field"><label for="live-expense-details">التفاصيل</label><input id="live-expense-details" placeholder="مثال: أجرة نقل بضاعة" maxlength="300"></div><div class="field"><label for="live-expense-amount">المبلغ (د.ل)</label><input id="live-expense-amount" inputmode="decimal" dir="ltr"></div><button class="primary-btn" id="live-expense-save">تسجيل المصروف</button></div>` : ''}${may['expense.manage'] ? '<div class="field"><label for="live-category-name">تصنيف جديد</label><div class="sale-amount"><input id="live-category-name" maxlength="80"><button class="secondary-btn" id="live-category-save">إضافة</button></div></div>' : ''}<div class="expense-list"><h3>مصاريف هذه الجلسة</h3>${expenses.map(row => `<div class="expense-row"><span>${escapeLiveText(row.details)}<br><small>${escapeLiveText(categoryName(row.category_id))} · ${PAYMENT_LABELS[row.method]} · ${escapeLiveText(staffName(staff, row.created_by))}</small></span><b>${moneyText(toCents(row.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد مصاريف.</div>'}</div>${history10}</section>`;
+  screen.innerHTML = `<section class="card pos-panel"><div class="session-banner"><span class="session-dot"></span><span>الصندوق مفتوح منذ ${timeText(session.opened_at)} · فتحه ${escapeLiveText(staffName(staff, session.opened_by))}</span></div><div class="profile-actions" style="margin:10px 0"><button class="primary-btn" data-session-sales="${session.id}">مبيعات هذه الجلسة</button></div>${totals.hidden ? '<div class="hint">عدّ النقد قبل الإقفال. يظهر المتوقع والفرق بعد الإقفال.</div>' : `<div class="cash-totals">${tile('رصيد الافتتاح', cents('opening_cash'))}${tile('مقبوض نقدًا', cents('cash_in'))}${tile('مقبوض بالبطاقة', cents('card_in'))}${tile('حوالات بنكية', cents('bank_in'))}${[['cash_deposits', 'إيداعات عملاء نقدًا'], ['card_deposits', 'إيداعات عملاء بالبطاقة'], ['bank_deposits', 'إيداعات عملاء بحوالة'], ['cash_deposits_out', 'أُرجع من الأرصدة نقدًا'], ['card_deposits_out', 'أُرجع من الأرصدة بالبطاقة'], ['bank_deposits_out', 'أُرجع من الأرصدة بحوالة']].map(([key, label]) => cents(key) ? tile(label, cents(key)) : '').join('')}</div><div class="cash-totals three">${tile('مصاريف نقدية', cents('cash_expenses'))}${tile('مردود للزبائن نقدًا', cents('cash_refunds'))}${cents('transfers_in') ? tile('مقبوض من محلات أخرى', cents('transfers_in')) : ''}${cents('transfers_out') ? tile('مدفوع لمحلات أخرى', cents('transfers_out')) : ''}${tile('النقد المتوقع في الدرج', cents('expected_cash_lyd'))}</div>`}${may['cash.close'] ? `<div data-form><h3>إقفال الصندوق</h3><div class="field"><label for="cash-counted">النقد المعدود (د.ل)</label><input id="cash-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="card-counted">إجمالي البطاقة من جهاز البطاقات (د.ل)</label><input id="card-counted" inputmode="decimal" dir="ltr"></div><div class="field"><label for="cash-left">النقد الذي يبقى في الدرج للغد (د.ل)</label><input id="cash-left" inputmode="decimal" dir="ltr"></div><div class="hint" id="cash-close-summary" role="status">عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.</div><button class="primary-btn" id="cash-close-save" disabled>إقفال الصندوق</button></div>` : ''}</section><section class="card pos-panel">${may['expense.create'] ? `<div data-form><h2>مصروف يومي من الدرج</h2><div class="field"><label for="live-expense-category">التصنيف</label><select id="live-expense-category"><option value="">بلا تصنيف</option>${activeCategories.map(row => `<option value="${row.id}">${escapeLiveText(row.name)}</option>`).join('')}</select></div><div class="field"><label for="live-expense-details">التفاصيل</label><input id="live-expense-details" placeholder="مثال: أجرة نقل بضاعة" maxlength="300"></div><div class="field"><label for="live-expense-amount">المبلغ (د.ل)</label><input id="live-expense-amount" inputmode="decimal" dir="ltr"></div><button class="primary-btn" id="live-expense-save">تسجيل المصروف</button></div>` : ''}${may['expense.manage'] ? '<div class="field"><label for="live-category-name">تصنيف جديد</label><div class="sale-amount"><input id="live-category-name" maxlength="80"><button class="secondary-btn" id="live-category-save">إضافة</button></div></div>' : ''}<div class="expense-list"><h3>مصاريف هذه الجلسة</h3>${expenses.map(row => `<div class="expense-row"><span>${escapeLiveText(row.details)}<br><small>${escapeLiveText(categoryName(row.category_id))} · ${PAYMENT_LABELS[row.method]} · ${escapeLiveText(staffName(staff, row.created_by))}</small></span><b>${moneyText(toCents(row.amount_lyd))}</b></div>`).join('') || '<div class="subtle">لا توجد مصاريف.</div>'}</div>${history10}</section>`;
 
   bindSales();
   const close = document.getElementById('cash-close-save');
@@ -975,7 +991,7 @@ function drawCash() {
       confirmed = false;
       close.textContent = 'إقفال الصندوق';
       close.disabled = cash === null || card === null || left === null || left > cash;
-      document.getElementById('cash-close-summary').textContent = cash !== null && left > cash ? SALES_ERRORS['left cash too large'] : close.disabled ? 'عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.' : `يدخل كاش الخزينة ${moneyText(cash - left)} · النقد: ${signedMoney(cash - cents('expected_cash_lyd'))} · البطاقة: ${signedMoney(card - cents('expected_card_lyd'))}${cardFee(card) ? ` · عمولة البطاقة ${cashData.feeRate}%: ${moneyText(cardFee(card))}، ويبقى منها للمحل ${moneyText(card - cardFee(card))}` : ''}`;
+      document.getElementById('cash-close-summary').textContent = cash !== null && left > cash ? SALES_ERRORS['left cash too large'] : close.disabled ? 'عدّ النقد واكتب إجمالي البطاقة وما يبقى في الدرج.' : `يدخل كاش الخزينة ${moneyText(cash - left)}${totals.hidden ? ' · يظهر الفرق بعد الإقفال' : ` · النقد: ${signedMoney(cash - cents('expected_cash_lyd'))} · البطاقة: ${signedMoney(card - cents('expected_card_lyd'))}`}${cardFee(card) ? ` · عمولة البطاقة ${cashData.feeRate}%: ${moneyText(cardFee(card))}، ويبقى منها للمحل ${moneyText(card - cardFee(card))}` : ''}`;
     };
     document.getElementById('cash-counted').oninput = update;
     document.getElementById('card-counted').oninput = update;
@@ -1011,6 +1027,8 @@ function drawCash() {
 
 // ---- Everything sold in one cash session, together ----
 async function renderSessionSales(shop, session) {
+  // While the drawer's expected amount is hidden, so is how the open session was paid.
+  const hidden = Boolean(!session.closed_at && cashData.totals?.hidden);
   const request = ++salesRequest;
   const page = document.querySelector('.page');
   page.innerHTML = `<div class="pos-head"><div><h1>مبيعات الجلسة</h1><p>${escapeLiveText(receiptShopName(shop.name))} · من ${timeText(session.opened_at)} ${session.closed_at ? `إلى ${timeText(session.closed_at)}` : 'حتى الآن'}</p></div><div class="profile-actions"><button class="secondary-btn" id="session-back">رجوع إلى الصندوق</button></div></div><div class="report-parts" id="session-sales"><div class="empty-cart">جارٍ التحميل…</div></div>`;
@@ -1055,7 +1073,7 @@ async function renderSessionSales(shop, session) {
   const table = (heads, rows) => `<div class="table-wrap"><table><thead><tr>${heads.map(head => `<th>${head}</th>`).join('')}</tr></thead><tbody>${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const quantity = (hundredths, unit) => hundredths ? `${formatQuantity(hundredths, unit)} ${INVENTORY_UNITS[unit]}` : '—';
   const rows = [...items.values()].sort((a, b) => b.cents - a.cents);
-  document.getElementById('session-sales').innerHTML = `<section class="card pos-panel"><div class="cash-totals">${tile('صافي المبيعات', sold - returned)}<div class="cash-tile"><small>عدد الفواتير</small><b>${invoices.length}</b></div>${tile('الخصم', discount)}${tile('المرتجعات', returned)}</div><h2>كيف دُفعت مبيعات الجلسة</h2>${returned ? '<div class="subtle">قبل طرح المرتجعات.</div>' : ''}<div class="cash-totals">${Object.entries(PAYMENT_LABELS).map(([method, label]) => tile(label, sum(paid.filter(row => row.method === method), 'amount_lyd'))).join('')}${paid.some(row => row.method === 'deposit') ? tile('من أرصدة العملاء', sum(paid.filter(row => row.method === 'deposit'), 'amount_lyd')) : ''}${tile('على الحساب', sold - sum(paid, 'amount_lyd'))}</div>${collected ? `<div class="hint">وحُصّل في هذه الجلسة ${moneyText(collected)} من فواتير أقدم. ليست من مبيعاتها.</div>` : ''}</section>`
+  document.getElementById('session-sales').innerHTML = `<section class="card pos-panel"><div class="cash-totals">${tile('صافي المبيعات', sold - returned)}<div class="cash-tile"><small>عدد الفواتير</small><b>${invoices.length}</b></div>${tile('الخصم', discount)}${tile('المرتجعات', returned)}</div>${hidden ? '' : `<h2>كيف دُفعت مبيعات الجلسة</h2>${returned ? '<div class="subtle">قبل طرح المرتجعات.</div>' : ''}<div class="cash-totals">${Object.entries(PAYMENT_LABELS).map(([method, label]) => tile(label, sum(paid.filter(row => row.method === method), 'amount_lyd'))).join('')}${paid.some(row => row.method === 'deposit') ? tile('من أرصدة العملاء', sum(paid.filter(row => row.method === 'deposit'), 'amount_lyd')) : ''}${tile('على الحساب', sold - sum(paid, 'amount_lyd'))}</div>${collected ? `<div class="hint">وحُصّل في هذه الجلسة ${moneyText(collected)} من فواتير أقدم. ليست من مبيعاتها.</div>` : ''}`}</section>`
     + (rows.length ? `<section class="card pos-panel"><h2>ما بيع في الجلسة</h2>${table(['الصنف / اللون', 'المباع', 'المرتجع', 'قيمة المباع (د.ل)'], [...rows.map(({ line, sold, returned, cents }) => [lineLabel(line), quantity(sold, line.unit), quantity(returned, line.unit), formatCents(cents)]), ['<b>المجموع قبل الخصم</b>', '', '', `<b>${formatCents(sold + discount)}</b>`]])}</section>` : '<section class="card pos-panel"><div class="subtle">لا توجد مبيعات في هذه الجلسة.</div></section>')
     + (people.size > 1 ? `<section class="card pos-panel"><h2>مبيعات كل موظف</h2>${table(['الموظف', 'الفواتير', 'المبيعات (د.ل)'], [...people].sort(([, a], [, b]) => b.cents - a.cents).map(([id, row]) => [escapeLiveText(staffName(staff, id)), row.count, formatCents(row.cents)]))}</section>` : '')
     + (invoices.length ? `<section class="card pos-panel"><details><summary>فواتير هذه الجلسة (${invoices.length})</summary>${invoices.map(invoice => `<div class="expense-row"><span>${escapeLiveText(invoice.invoice_number)} · ${escapeLiveText(invoice.customers?.name || 'بيع مباشر')}<br><small>${timeText(invoice.created_at)} · ${escapeLiveText(staffName(staff, invoice.created_by))}</small></span><span><b>${moneyText(toCents(invoice.total_lyd))}</b> <button class="secondary-btn" data-session-invoice="${invoice.id}">فتح</button></span></div>`).join('')}</details></section>` : '');

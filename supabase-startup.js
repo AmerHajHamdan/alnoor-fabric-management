@@ -21,6 +21,19 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, 
 window.AlnoorSupabase = db;
 let appStarted = false;
 const NEXT_EMPLOYEE_KEY = 'alnoor-next-employee';
+// The last touch on this device and the minutes allowed without one; settings.js keeps it.
+const IDLE_KEY = 'alnoor-idle';
+function idleLeft() {
+  try { const { minutes, at } = JSON.parse(localStorage.getItem(IDLE_KEY)); return at + minutes * 60000 - Date.now(); } catch { return Infinity; }
+}
+const DEFAULT_SETTINGS = { cashier_max_discount: null, manager_max_discount: null, auto_sign_out_minutes: 0, auto_sign_out_management: false, hide_expected_cash: false };
+async function loadCompanySettings() {
+  const { data, error } = await db.from('company_settings').select(Object.keys(DEFAULT_SETTINGS).join()).limit(1).maybeSingle();
+  if (error) throw error;
+  const settings = { ...DEFAULT_SETTINGS, ...data };
+  if (window.AlnoorLiveContext) window.AlnoorLiveContext.settings = settings;
+  return settings;
+}
 // The first requests leave before the later scripts have run; their answers wait for them.
 const scriptsReady = new Promise(resolve => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', resolve, { once: true }) : resolve());
 
@@ -56,12 +69,14 @@ class AccountRefused extends Error {}
 
 // Everything the first screen needs is asked for at once: each wait is a trip to the server and back.
 async function loadCompanyData(user) {
-  const [membershipResult, profileResult, shopsResult, warehousesResult, shopRolesResult] = await Promise.all([
+  const [membershipResult, profileResult, shopsResult, warehousesResult, shopRolesResult, settings] = await Promise.all([
     db.from('company_memberships').select('company_id, role').eq('user_id', user.id).eq('active', true).limit(1).maybeSingle(),
     db.from('employee_profiles').select('company_id,full_name,active').eq('user_id', user.id).maybeSingle(),
     db.from('shops').select('id,name,city,warehouse_id,active,company_id').order('name'),
     db.from('warehouses').select('id,name,city,active,company_id').order('name'),
-    db.from('shop_memberships').select('role,permission_overrides').eq('user_id', user.id).eq('active', true)
+    db.from('shop_memberships').select('role,permission_overrides').eq('user_id', user.id).eq('active', true),
+    // The database keeps the rules; without an answer the screens only miss the early hints.
+    loadCompanySettings().catch(() => DEFAULT_SETTINGS)
   ]);
   if (membershipResult.error) throw membershipResult.error;
   if (profileResult.error) throw profileResult.error;
@@ -95,7 +110,7 @@ async function loadCompanyData(user) {
   for (const key of Object.keys(demo.dashboard)) delete demo.dashboard[key];
   demo.dashboard.all = ['بيانات فروع النور من Supabase', '0', '0', '0'];
   for (const shop of demo.shops) demo.dashboard[shop.id] = [`${shop.name} — بيانات الفروع متصلة`, '0', '0', '0'];
-  window.AlnoorLiveContext = { userId: user.id, companyId, role: membership?.role || 'employee', name: profile?.full_name || user.email, label: profile?.full_name || 'الإدارة' };
+  window.AlnoorLiveContext = { userId: user.id, companyId, role: membership?.role || 'employee', name: profile?.full_name || user.email, label: profile?.full_name || 'الإدارة', settings };
   loadMenuPermissions(shopRolesResult);
 }
 
@@ -168,11 +183,12 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=54'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=55'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
   }
+  watchIdle();
   showAuthMessage('تم الاتصال بحساب النور.', false);
 }
 
@@ -201,6 +217,14 @@ async function restoreSession() {
     // An expired session cannot be renewed offline; it stays saved and is reported as an error.
     const { data, error } = await db.auth.getSession();
     if (error?.name === 'AuthRetryableFetchError') throw error;
+    // Left longer than allowed while the app was closed or asleep.
+    if (data.session && idleLeft() <= 0 && navigator.onLine) {
+      localStorage.removeItem(IDLE_KEY);
+      await db.auth.signOut({ scope: 'local' });
+      showAuthMessage('');
+      await scriptsReady;
+      return window.openNumberSignIn?.();
+    }
     if (!data.session) {
       showAuthMessage('');
       // After a quick sign-out the next employee types at once.

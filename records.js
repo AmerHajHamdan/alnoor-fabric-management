@@ -3,18 +3,19 @@ const LOG_KINDS = {
   prices: ['الأصناف والأسعار', ['product_categories.insert', 'product_categories.update', 'products.insert', 'products.update', 'product_variants.insert', 'product_variants.update', 'product_costs.update']],
   customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'customers.merge', 'marketers.update', 'invoices.update']],
   employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'employee_details.insert', 'employee_details.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset', 'employee.access_given']],
-  shops: ['المحلات والمخازن', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update']],
+  shops: ['المحلات والإعدادات', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update', 'company_settings.insert', 'company_settings.update']],
   backup: ['نسخ البيانات', ['backup.download', 'past_sales.load']]
 };
 const LOG_TITLES = {
   'product_categories.insert': 'أُضيف تصنيف', 'product_categories.update': 'عُدّل تصنيف', 'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
   'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'customers.merge': 'دُمج عميلان', 'marketers.update': 'عُدّل مسوق', 'invoices.update': 'عُدّلت ملاحظة فاتورة',
   'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'employee_details.insert': 'أُضيفت بيانات موظف', 'employee_details.update': 'عُدّلت بيانات موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف', 'employee.access_given': 'أُعطي عامل دخولًا للبرنامج',
-  'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات', 'past_sales.load': 'حُفظت المبيعات السابقة'
+  'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات', 'past_sales.load': 'حُفظت المبيعات السابقة', 'company_settings.insert': 'حُفظت إعدادات البرنامج', 'company_settings.update': 'عُدّلت إعدادات البرنامج'
 };
 const LOG_FIELDS = {
   name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', shop_ids: 'يُباع في', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
-  payment_term_days: 'أيام السداد', notes: 'الملاحظات', note: 'الملاحظة', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', supplied_by_shop_id: 'بضاعته تأتي من', own_stock_only: 'يرى مخزون محله فقط', cut_extra: 'زيادة القص', card_fee_rate: 'عمولة البطاقة', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة'
+  payment_term_days: 'أيام السداد', notes: 'الملاحظات', note: 'الملاحظة', tags: 'التاغ', marketer_id: 'المسوق', archived_at: 'الأرشفة', warehouse_id: 'المخزن', invoice_prefix: 'رمز الفواتير', supplied_by_shop_id: 'بضاعته تأتي من', own_stock_only: 'يرى مخزون محله فقط', cut_extra: 'زيادة القص', card_fee_rate: 'عمولة البطاقة', role: 'الدور', permission_overrides: 'الصلاحيات', amount: 'المبلغ', shop_id: 'المحل', previous_purchases_lyd: 'مشتريات سابقة',
+  cashier_max_discount: 'أعلى خصم للكاشير', manager_max_discount: 'أعلى خصم للمدير', auto_sign_out_minutes: 'الخروج التلقائي', auto_sign_out_management: 'الخروج التلقائي للإدارة', hide_expected_cash: 'إخفاء فرق الصندوق عن الكاشير'
 };
 const LOG_PAGE = 200;
 let logState = null;
@@ -22,9 +23,11 @@ let logState = null;
 function logValue(key, value) {
   const { names } = logState;
   if (key === 'shop_ids') return value ? value.map(id => names.get(id) || 'محل').join('، ') : 'كل المحلات';
+  if (key.endsWith('_max_discount')) return value === null || value === undefined ? 'بلا حد' : `${Number(value)}%`;
+  if (key === 'auto_sign_out_minutes') return value ? `${value} دقيقة` : 'لا يخرج وحده';
   if (value === null || value === undefined || value === '') return key === 'archived_at' ? 'نشط' : '—';
   if (key === 'active') return value ? 'نشط' : 'موقوف';
-  if (key === 'own_stock_only') return value ? 'نعم' : 'لا';
+  if (['own_stock_only', 'auto_sign_out_management', 'hide_expected_cash'].includes(key)) return value ? 'نعم' : 'لا';
   if (key === 'cut_extra') return Number(value) ? `${toHundredths(value)} سم` : 'بلا';
   if (key === 'card_fee_rate') return `${Number(value)}%`;
   if (key === 'archived_at') return 'مؤرشف';
@@ -115,7 +118,7 @@ const BACKUP_TABLES = {
   companies: 'id', shops: 'id', warehouses: 'id', shop_receipts: 'shop_id', company_memberships: 'user_id', employee_profiles: 'user_id', employee_details: 'user_id', shop_memberships: 'shop_id,user_id', employee_salaries: 'id', payroll_entries: 'id',
   product_categories: 'id', products: 'id', product_variants: 'id', product_costs: 'product_id', stock_levels: 'warehouse_id,variant_id', stock_movements: 'id', marketers: 'id', customers: 'id', invoices: 'id', invoice_lines: 'id', invoice_line_costs: 'invoice_line_id', customer_payments: 'id', customer_deposits: 'id',
   return_requests: 'id', return_lines: 'id', cash_sessions: 'id', cash_session_members: 'session_id,user_id', expense_categories: 'id', expenses: 'id', stock_transfers: 'id', stock_transfer_lines: 'id', intershop_cash_settlements: 'id',
-  suppliers: 'id', supplier_entries: 'id', shop_expenses: 'id', treasury_entries: 'id', audit_events: 'id'
+  company_settings: 'company_id', suppliers: 'id', supplier_entries: 'id', shop_expenses: 'id', treasury_entries: 'id', audit_events: 'id'
 };
 
 // The first sheets are for reading; the rest hold every column, for rebuilding the system if it is ever lost.
