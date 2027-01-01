@@ -183,7 +183,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=55'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=56'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -446,6 +446,8 @@ function drawLiveCustomerProfile(customerId) {
   if (isManagement() && !customer.archived_at) drawCustomerMerge(customer);
   document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="primary-btn" id="live-customer-edit">تعديل العميل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>` : liveCustomerState.editableShops.has(customer.shop_id) && !customer.archived_at ? '<button class="primary-btn" id="live-customer-edit">تعديل العميل</button>' : '<span class="subtle">عرض فقط</span>';
   document.getElementById('live-customer-edit')?.addEventListener('click', () => showLiveCustomerForm(customer));
+  document.getElementById('live-profile-actions').insertAdjacentHTML('afterbegin', '<button class="secondary-btn" id="live-customer-statement">كشف حساب</button>');
+  document.getElementById('live-customer-statement').onclick = () => openStatement(customer, window.AlnoorDemo.shops.find(item => item.id === customer.shop_id));
   if (canManage) {
     document.getElementById('live-customer-archive').onclick = () => toggleLiveCustomerArchive(customer);
   }

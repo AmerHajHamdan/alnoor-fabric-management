@@ -260,3 +260,7 @@ body.one-shop #quick-out{margin-inline-start:auto}body.one-shop .top .me{margin-
 .settings-link{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:64px;padding:10px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-align:start}
 .settings-link:last-child{border-bottom:0}.settings-link b{display:block;font-size:17px}.settings-link small{color:var(--muted);font-size:14px}.settings-link i{font-style:normal;font-size:14px;color:#fff;background:#b3403f;border-radius:20px;padding:3px 10px;white-space:nowrap}.settings-link svg{flex:none}
 .idle-notice{position:fixed;inset-inline:16px;top:84px;z-index:60;max-width:520px;margin:0 auto;padding:16px 20px;border-radius:14px;background:#612742;color:#fff;font-size:18px;font-weight:700;text-align:center;box-shadow:0 18px 50px #20161c59}.idle-notice[hidden]{display:none}
+
+/* ---- Account statement ---- */
+.statement-view{width:min(860px,calc(100vw - 24px))}.statement-actions{flex-wrap:wrap}.statement-actions>button{min-height:52px;min-width:120px}.statement-actions .sale-main{flex:2}
+.statement-view [hidden]{display:none}.statement-pages{display:grid;gap:14px;background:#e9e1d9;border-radius:12px;padding:14px}.statement-pages:empty{display:none}.statement-pages img{display:block;width:100%;height:auto;border-radius:4px;box-shadow:0 4px 16px #20161c30}
