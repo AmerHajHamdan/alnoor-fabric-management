@@ -67,7 +67,7 @@ const PAD_INPUTS = 'input[type="number"],input[inputmode="numeric"],input[inputm
 
 function padField(input) {
   if (input.id === 'auth-email') return { label: 'رقم الموظف', pattern: /^\d{0,8}$/, text: true, letters: 'الدخول بالبريد' };
-  if (input.id === 'auth-password') return { label: 'الرمز', pattern: /^\d{0,12}$/, text: true, mask: true, letters: 'كتابة كلمة مرور' };
+  if (input.id === 'auth-password') return { label: 'الرمز', pattern: /^\d{0,12}$/, text: true, mask: true, letters: 'الدخول بالبريد' };
   if (input.type === 'password') return { pattern: /^\d*$/, text: true, mask: true };
   if (input.type === 'tel' || /phone$/.test(input.id)) return { pattern: /^[^\n]*$/, text: true, sign: '+', letters: 'لوحة المفاتيح' };
   if (input.id === 'receipt-ip') return { pattern: /^[\d.]*$/, text: true };
@@ -89,13 +89,14 @@ function openInputPad(input) {
     for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
   };
   const signingIn = input.id === 'auth-password';
+  const toCode = input.id === 'auth-email'; // The number leads straight to the code.
   input.focus(); // Closing the pad returns here, not to the first field.
   openNumberPad({
     name: escapeLiveText(name), about: escapeLiveText(input.dataset.padAbout || ''), sign,
-    fields: [{ key: 'value', label: mask ? 'أرقام مخفية' : input.dataset.padUnit || 'الرقم', value: mask && !pattern.test(input.value) ? '' : text ? input.value : westernDigits(input.value), text, mask, blank: true, pattern: { test: value => value.length <= limit && pattern.test(value) } }],
-    done: ({ value }) => { put(text ? value.trim() : value.replace(/\.$/, '')); if (signingIn) input.form.requestSubmit(); },
-    doneLabel: signingIn ? 'دخول' : 'تم',
-    next: following && (() => {
+    fields: [{ key: 'value', label: mask ? 'أرقام مخفية' : input.dataset.padUnit || 'الرقم', value: (mask || input.id === 'auth-email') && !pattern.test(input.value) ? '' : text ? input.value : westernDigits(input.value), text, mask, blank: true, pattern: { test: value => value.length <= limit && pattern.test(value) } }],
+    done: ({ value }) => { put(text ? value.trim() : value.replace(/\.$/, '')); if (signingIn) input.form.requestSubmit(); if (toCode && input.value) openInputPad(document.getElementById('auth-password')); },
+    doneLabel: signingIn ? 'دخول' : toCode ? 'التالي' : 'تم',
+    next: following && !toCode && (() => {
       // A form that was drawn again has a new field in the same place.
       const target = following.isConnected ? following : document.getElementById(following.id);
       if (!target) return;
@@ -103,12 +104,34 @@ function openInputPad(input) {
       openInputPad(target);
     }),
     letters: letters && { label: letters, open: () => {
-      for (const row of input.id.startsWith('auth-') ? inputs : [input]) { row.dataset.pad = 'off'; row.inputMode = row.id === 'auth-email' ? 'email' : 'text'; }
-      if (input.id.startsWith('auth-')) document.getElementById('auth-by-number').hidden = false;
+      if (input.id.startsWith('auth-')) return setSignInWay('email');
+      input.dataset.pad = 'off';
+      input.inputMode = 'text';
       input.focus();
     } }
   });
 }
+
+// ---- Signing in by employee number, with the pad on every device, or by email ----
+function setSignInWay(way) {
+  const byNumber = way === 'number';
+  document.querySelectorAll('#auth-ways button').forEach(button => button.setAttribute('aria-pressed', button.dataset.way === way));
+  for (const [id, label, mode] of [['auth-email', byNumber ? 'رقم الموظف' : 'البريد', 'email'], ['auth-password', byNumber ? 'الرمز' : 'كلمة المرور', 'text']]) {
+    const field = document.getElementById(id);
+    document.getElementById(`${id}-label`).textContent = label;
+    field.dataset.pad = byNumber ? 'text' : 'off';
+    field.inputMode = byNumber ? 'none' : mode;
+    if (byNumber || /^\d*$/.test(field.value)) field.value = ''; // What was typed the other way; a saved email stays.
+  }
+  const first = document.getElementById('auth-email');
+  if (byNumber) openInputPad(first); else first.focus();
+}
+function openNumberSignIn() { setSignInWay('number'); }
+document.querySelectorAll('#auth-ways button').forEach(button => { button.onclick = () => { showAuthMessage(''); setSignInWay(button.dataset.way); }; });
+document.addEventListener('click', event => {
+  const input = event.target.closest?.('input[data-pad]');
+  if (input && input.dataset.pad !== 'off' && !input.disabled && !input.readOnly) openInputPad(input);
+});
 
 // Only where the screen is touched; a computer keeps typing straight into the field.
 if (matchMedia('(any-pointer: coarse)').matches) {
@@ -121,17 +144,5 @@ if (matchMedia('(any-pointer: coarse)').matches) {
     }
   };
   prepare(document.documentElement);
-  // Back from the email to the number, with the pad.
-  document.getElementById('auth-by-number').onclick = event => {
-    event.currentTarget.hidden = true;
-    for (const id of ['auth-password', 'auth-email']) { const field = document.getElementById(id); Object.assign(field, { value: '', inputMode: 'none' }); field.dataset.pad = 'text'; }
-    showAuthMessage('');
-    openInputPad(document.getElementById('auth-email'));
-  };
-  window.openNumberSignIn = () => openInputPad(document.getElementById('auth-email'));
   new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(prepare))).observe(document.body, { childList: true, subtree: true });
-  document.addEventListener('click', event => {
-    const input = event.target.closest?.('input[data-pad]');
-    if (input && input.dataset.pad !== 'off' && !input.disabled && !input.readOnly) openInputPad(input);
-  });
 }

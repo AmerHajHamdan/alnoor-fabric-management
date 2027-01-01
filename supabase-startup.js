@@ -20,7 +20,6 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, 
 
 window.AlnoorSupabase = db;
 let appStarted = false;
-const NEXT_EMPLOYEE_KEY = 'alnoor-next-employee';
 // The last touch on this device and the minutes allowed without one; settings.js keeps it.
 const IDLE_KEY = 'alnoor-idle';
 function idleLeft() {
@@ -183,7 +182,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=56'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=57'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -223,13 +222,13 @@ async function restoreSession() {
       await db.auth.signOut({ scope: 'local' });
       showAuthMessage('');
       await scriptsReady;
-      return window.openNumberSignIn?.();
+      return openNumberSignIn();
     }
     if (!data.session) {
       showAuthMessage('');
-      // After a quick sign-out the next employee types at once.
-      if (sessionStorage.getItem(NEXT_EMPLOYEE_KEY)) { sessionStorage.removeItem(NEXT_EMPLOYEE_KEY); await scriptsReady; window.openNumberSignIn?.(); }
-      return;
+      // Nobody is signed in: the number pad is ready at once, on every device.
+      await scriptsReady;
+      return openNumberSignIn();
     }
     await startApp(data.session.user);
   } catch (error) {

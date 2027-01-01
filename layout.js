@@ -131,7 +131,6 @@ async function quickSignOut() {
   document.body.classList.add('auth-required');
   document.getElementById('auth-gate').hidden = false;
   showAuthMessage('جارٍ الخروج…', false);
-  if (window.AlnoorLiveContext.role !== 'executive') { try { sessionStorage.setItem(NEXT_EMPLOYEE_KEY, '1'); } catch { /* the pad opens by touching the field */ } }
   // The server is told, but a slow or missing connection does not keep anyone signed in on this device.
   await Promise.race([db.auth.signOut({ scope: 'local' }).catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))]);
   localStorage.removeItem(IDLE_KEY);

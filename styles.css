@@ -244,9 +244,9 @@ body .sale[data-step=items] .sale-bar{bottom:calc(16px + env(safe-area-inset-bot
 
 /* ---- Quick sign-out, and supplier accounts ---- */
 #quick-out{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;min-width:48px;min-height:48px;padding:0 14px;border:0;border-radius:12px;background:#ffffff2b;color:#fff;font-size:16px;font-weight:700;white-space:nowrap}
-#quick-out[hidden],#auth-by-number[hidden]{display:none}
+#quick-out[hidden]{display:none}
 body.one-shop #quick-out{margin-inline-start:auto}body.one-shop .top .me{margin-inline-start:0}
-#auth-by-number{width:100%;min-height:48px;margin-top:10px}
+.auth-ways{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:16px;border-radius:12px;background:#f1e9e0}.auth-ways button{min-height:48px;border:0;border-radius:9px;background:transparent;color:#5f5057;font-size:16px;font-weight:700}.auth-ways button[aria-pressed=true]{background:#612742;color:#fff}
 .cash-totals.two{grid-template-columns:1fr 1fr}.supplier-actions{flex-wrap:wrap}
 .supplier-table .cancelled{text-decoration:line-through;color:var(--muted)}.supplier-table td small{display:block;white-space:normal;color:var(--muted)}
 @media(min-width:801px){#supplier-screen{grid-template-columns:minmax(250px,1fr) minmax(0,2.1fr)}}
