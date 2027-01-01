@@ -104,6 +104,7 @@ function openInputPad(input) {
     }),
     letters: letters && { label: letters, open: () => {
       for (const row of input.id.startsWith('auth-') ? inputs : [input]) { row.dataset.pad = 'off'; row.inputMode = row.id === 'auth-email' ? 'email' : 'text'; }
+      if (input.id.startsWith('auth-')) document.getElementById('auth-by-number').hidden = false;
       input.focus();
     } }
   });
@@ -120,6 +121,14 @@ if (matchMedia('(any-pointer: coarse)').matches) {
     }
   };
   prepare(document.documentElement);
+  // Back from the email to the number, with the pad.
+  document.getElementById('auth-by-number').onclick = event => {
+    event.currentTarget.hidden = true;
+    for (const id of ['auth-password', 'auth-email']) { const field = document.getElementById(id); Object.assign(field, { value: '', inputMode: 'none' }); field.dataset.pad = 'text'; }
+    showAuthMessage('');
+    openInputPad(document.getElementById('auth-email'));
+  };
+  window.openNumberSignIn = () => openInputPad(document.getElementById('auth-email'));
   new MutationObserver(changes => changes.forEach(change => change.addedNodes.forEach(prepare))).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('click', event => {
     const input = event.target.closest?.('input[data-pad]');

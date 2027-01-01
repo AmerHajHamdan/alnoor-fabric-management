@@ -61,10 +61,10 @@ window.renderEmployees = async function () {
     page.innerHTML = '<div class="pos-head"><div><h1>الموظفون</h1><p>إدارة الموظفين وصلاحياتهم متاحة للإدارة فقط.</p></div></div>';
     return;
   }
-  page.innerHTML = '<div class="pos-head"><div><h1>الموظفون</h1><p>حسابات الدخول والمحلات والصلاحيات</p></div><div class="profile-actions"><button class="primary-btn" id="employee-add">إضافة موظف</button></div></div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>قائمة الموظفين</h2><span class="subtle" id="employee-count">جارٍ التحميل…</span></div></div><div class="customer-list" id="employee-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="employee-title">ملف الموظف</h2></div><div class="hint" id="employee-message" role="status" hidden></div><div id="employee-panel" class="subtle">اختر موظفًا أو أضف موظفًا جديدًا.</div></section></div>';
+  page.innerHTML = '<div class="pos-head"><div><h1>الموظفون</h1><p>حسابات الدخول والمحلات والصلاحيات، والعمال الذين لهم راتب فقط</p></div><div class="profile-actions"><button class="primary-btn" id="employee-add">إضافة موظف</button><button class="secondary-btn" id="worker-add">إضافة عامل بلا دخول</button></div></div><div class="customer-grid"><section class="card pos-panel"><div class="panel-head"><div><h2>قائمة الموظفين</h2><span class="subtle" id="employee-count">جارٍ التحميل…</span></div></div><div class="customer-list" id="employee-list"></div></section><section class="card pos-panel"><div class="panel-head"><h2 id="employee-title">ملف الموظف</h2></div><div class="hint" id="employee-message" role="status" hidden></div><div id="employee-panel" class="subtle">اختر موظفًا أو أضف موظفًا جديدًا.</div></section></div>';
   try {
     const [rows, memberships, details] = await Promise.all([
-      fetchAllRows(() => db.from('employee_profiles').select('user_id,employee_code,full_name,active').eq('company_id', context.companyId).order('full_name').order('user_id')),
+      fetchAllRows(() => db.from('employee_profiles').select('user_id,employee_code,full_name,active,signs_in,job,shop_id').eq('company_id', context.companyId).order('full_name').order('user_id')),
       fetchAllRows(() => db.from('shop_memberships').select('shop_id,user_id,role,active,permission_overrides').order('shop_id').order('user_id')),
       loadEmployeeDetails(context.companyId)
     ]);
@@ -76,7 +76,8 @@ window.renderEmployees = async function () {
     showEmployeeMessage(liveErrorText(error));
     return;
   }
-  document.getElementById('employee-add').onclick = showEmployeeForm;
+  document.getElementById('employee-add').onclick = () => showEmployeeForm();
+  document.getElementById('worker-add').onclick = () => showWorkerForm();
   drawEmployeeList();
   if (employeeState.rows.some(row => row.user_id === employeeState.selectedId)) drawEmployeeProfile(employeeState.selectedId);
 };
@@ -98,7 +99,8 @@ function drawEmployeeList() {
   const list = document.getElementById('employee-list');
   list.innerHTML = employeeState.rows.map(employee => {
     const places = employeeMemberships(employee.user_id).filter(row => row.active).map(row => `${shopName(row.shop_id)} (${EMPLOYEE_ROLES[row.role] || row.role})`).join('، ');
-    return `<button class="customer-row ${employee.user_id === employeeState.selectedId ? 'selected' : ''}" data-employee="${employee.user_id}"><span class="customer-avatar">${escapeLiveText(employee.full_name.slice(0, 1))}${employeePicture(employee)}</span><span class="customer-row-info"><b>${escapeLiveText(employee.full_name)}</b><small>رقم ${escapeLiveText(employee.employee_code)} · ${escapeLiveText(places || 'بلا محل')}</small></span><span class="status ${employee.active ? '' : 'due'}">${employee.active ? 'نشط' : 'موقوف'}</span></button>`;
+    const about = employee.signs_in ? `رقم ${employee.employee_code} · ${places || 'بلا محل'}` : `${employee.job || 'عامل'} · ${shopName(employee.shop_id)} · بلا دخول`;
+    return `<button class="customer-row ${employee.user_id === employeeState.selectedId ? 'selected' : ''}" data-employee="${employee.user_id}"><span class="customer-avatar">${escapeLiveText(employee.full_name.slice(0, 1))}${employeePicture(employee)}</span><span class="customer-row-info"><b>${escapeLiveText(employee.full_name)}</b><small>${escapeLiveText(about)}</small></span><span class="status ${employee.active ? '' : 'due'}">${employee.active ? 'نشط' : employee.signs_in ? 'موقوف' : 'ترك العمل'}</span></button>`;
   }).join('') || '<div class="empty-cart">لا يوجد موظفون بعد.</div>';
   list.querySelectorAll('[data-employee]').forEach(button => button.onclick = () => drawEmployeeProfile(button.dataset.employee));
 }
@@ -122,13 +124,14 @@ async function runEmployeeAction(button, action, done) {
   showEmployeeMessage(done);
 }
 
-function showEmployeeForm() {
+// worker: someone already in the list without access, for whom an account is made now.
+function showEmployeeForm(worker = null) {
   const shops = window.AlnoorDemo.shops.filter(shop => shop.active);
-  employeeState.selectedId = null;
+  if (!worker) employeeState.selectedId = null;
   drawEmployeeList();
   showEmployeeMessage();
-  document.getElementById('employee-title').textContent = 'موظف جديد';
-  document.getElementById('employee-panel').innerHTML = `<div class="customer-form"><div class="field"><label for="employee-name">اسم الموظف</label><input id="employee-name"></div><div class="field"><label for="employee-code">رقم الموظف</label><input id="employee-code" inputmode="numeric" maxlength="8" placeholder="مثال: 101"></div><div class="field"><label for="employee-shop">المحل</label><select id="employee-shop"><option value="">اختر المحل</option>${shops.map(shop => `<option value="${shop.id}">${escapeLiveText(shop.name)}</option>`).join('')}</select></div><div class="field"><label for="employee-role">الدور</label><select id="employee-role">${roleOptions('cashier')}</select></div><div class="field wide">${pinField('employee-pin')}</div></div><button class="primary-btn" id="employee-save">إنشاء الحساب</button>`;
+  document.getElementById('employee-title').textContent = worker ? `إعطاء ${worker.full_name} دخولًا للبرنامج` : 'موظف جديد';
+  document.getElementById('employee-panel').innerHTML = `<div class="customer-form"><div class="field"><label for="employee-name">اسم الموظف</label><input id="employee-name" value="${escapeLiveText(worker?.full_name || '')}"></div><div class="field"><label for="employee-code">رقم الموظف</label><input id="employee-code" inputmode="numeric" maxlength="8" placeholder="مثال: 101"></div><div class="field"><label for="employee-shop">المحل</label><select id="employee-shop"><option value="">اختر المحل</option>${shops.map(shop => `<option value="${shop.id}" ${shop.id === worker?.shop_id ? 'selected' : ''}>${escapeLiveText(shop.name)}</option>`).join('')}</select></div><div class="field"><label for="employee-role">الدور</label><select id="employee-role">${roleOptions('cashier')}</select></div><div class="field wide">${pinField('employee-pin')}</div></div>${worker ? '<div class="subtle">راتبه وسلفه السابقة تبقى كما هي.</div>' : ''}<button class="primary-btn" id="employee-save">إنشاء الحساب</button>`;
   document.getElementById('employee-save').onclick = event => {
     const text = id => document.getElementById(id).value.trim();
     const input = { action: 'create', full_name: text('employee-name'), code: text('employee-code'), shop_id: text('employee-shop'), role: text('employee-role'), pin: text('employee-pin') };
@@ -136,9 +139,41 @@ function showEmployeeForm() {
     if (!/^[0-9]{2,8}$/.test(input.code)) return showEmployeeMessage(EMPLOYEE_ERRORS.invalid_code);
     if (isWeakPin(input.pin)) return showEmployeeMessage(EMPLOYEE_ERRORS.weak_pin);
     runEmployeeAction(event.currentTarget, async () => {
-      employeeState.selectedId = (await callEmployeeFunction(input)).user_id;
+      const id = (await callEmployeeFunction(input)).user_id;
+      if (worker) {
+        const { error } = await db.rpc('give_worker_access', { p_worker_id: worker.user_id, p_user_id: id });
+        if (error) throw error;
+      }
+      employeeState.selectedId = id;
     }, `أُنشئ الحساب. يدخل الموظف بالرقم ${input.code} والرمز المؤقت.`);
   };
+}
+
+// Someone who is paid here but never opens the app. Management only; the salary itself is in the payroll screen.
+function showWorkerForm(worker = null) {
+  const shops = window.AlnoorDemo.shops.filter(shop => shop.active || shop.id === worker?.shop_id);
+  const id = worker?.user_id || crypto.randomUUID(); // Saving again after a lost answer adds one worker.
+  if (!worker) { employeeState.selectedId = null; drawEmployeeList(); showEmployeeMessage(); }
+  document.getElementById('employee-title').textContent = worker ? worker.full_name : 'عامل بلا دخول';
+  const panel = document.getElementById('employee-panel');
+  const field = (name, label, value, extra = '') => `<div class="field"><label for="worker-${name}">${label}</label><input id="worker-${name}" value="${escapeLiveText(value || '')}" ${extra}></div>`;
+  panel.innerHTML = `<div class="subtle">له راتب وسلف، ولا يستطيع فتح البرنامج.</div><div class="customer-form">${field('name', 'الاسم', worker?.full_name, 'maxlength="120"')}${field('job', 'العمل', worker?.job, 'maxlength="60" placeholder="مثال: عامل، مساعد، سائق"')}<div class="field"><label for="worker-shop">المحل</label><select id="worker-shop">${worker || shops.length === 1 ? '' : '<option value="">اختر المحل</option>'}${shops.map(shop => `<option value="${shop.id}" ${shop.id === worker?.shop_id ? 'selected' : ''}>${escapeLiveText(shop.name)}</option>`).join('')}</select></div>${field('phone', 'الهاتف', worker?.phone, 'type="tel" dir="ltr" maxlength="60"')}<div class="field wide"><label for="worker-notes">ملاحظات</label><textarea id="worker-notes" rows="2" maxlength="1000">${escapeLiveText(worker?.notes || '')}</textarea></div></div><button class="primary-btn" id="worker-save">${worker ? 'حفظ البيانات' : 'إضافة العامل'}</button>${worker ? `<div class="profile-actions" style="margin-top:10px"><button class="secondary-btn" id="worker-salary">الراتب والسلف</button><button class="secondary-btn" id="worker-access">إعطاؤه دخولًا للبرنامج</button><button class="secondary-btn" id="worker-toggle">${worker.active ? 'ترك العمل' : 'عاد إلى العمل'}</button></div>` : '<div class="subtle">بعد الإضافة حدّد راتبه من شاشة الرواتب.</div>'}`;
+  document.getElementById('worker-save').onclick = event => {
+    const text = name => document.getElementById(`worker-${name}`).value.trim();
+    if (!text('name') || !text('shop')) return showEmployeeMessage('اكتب الاسم واختر المحل.');
+    runEmployeeAction(event.currentTarget, async () => {
+      const { error } = await db.rpc('save_worker', { p_id: id, p_shop_id: text('shop'), p_name: text('name'), p_job: text('job'), p_phone: text('phone'), p_notes: text('notes') });
+      if (error) throw error;
+      employeeState.selectedId = id;
+    }, worker ? 'حُفظت البيانات.' : 'أُضيف العامل. حدّد راتبه من «الراتب والسلف».');
+  };
+  if (!worker) return;
+  document.getElementById('worker-salary').onclick = () => { payrollState.selectedId = id; openNavPage('الرواتب'); showDetail(true); };
+  document.getElementById('worker-access').onclick = () => showEmployeeForm(worker);
+  document.getElementById('worker-toggle').onclick = event => runEmployeeAction(event.currentTarget, async () => {
+    const { error } = await db.from('employee_profiles').update({ active: !worker.active }).eq('user_id', id).select('user_id').single();
+    if (error) throw error;
+  }, worker.active ? 'سُجّل أنه ترك العمل. لإيقاف راتبه اكتب 0 في شاشة الرواتب.' : 'عاد إلى قائمة العاملين.');
 }
 
 function drawEmployeeProfile(userId) {
@@ -147,6 +182,7 @@ function drawEmployeeProfile(userId) {
   employeeState.selectedId = userId;
   drawEmployeeList();
   showEmployeeMessage();
+  if (!employee.signs_in) return showWorkerForm(employee);
   const memberships = employeeMemberships(userId);
   const shops = window.AlnoorDemo.shops.filter(shop => shop.active || memberships.some(row => row.shop_id === shop.id));
   document.getElementById('employee-title').textContent = employee.full_name;

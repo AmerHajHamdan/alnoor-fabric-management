@@ -32,7 +32,7 @@ window.renderLivePayroll = async function () {
     const month = payrollState.month && payrollState.current === current ? payrollState.month : current;
     const [rows, people, memberships, balances] = await Promise.all([
       callSales('payroll_month', { p_shop_ids: [...viewing], p_month: month }),
-      fetchAllRows(() => db.from('employee_profiles').select('user_id,full_name,active').eq('company_id', window.AlnoorLiveContext.companyId).order('full_name').order('user_id')),
+      fetchAllRows(() => db.from('employee_profiles').select('user_id,full_name,active,shop_id,job').eq('company_id', window.AlnoorLiveContext.companyId).order('full_name').order('user_id')),
       fetchAllRows(() => db.from('shop_memberships').select('shop_id,user_id').eq('active', true).order('shop_id').order('user_id')),
       Promise.all([...paying].map(async shopId => [shopId, await callSales('treasury_balance', { p_shop_id: shopId })]))
     ]);
@@ -68,7 +68,7 @@ document.getElementById('branch').addEventListener('change', () => {
 function payrollPeople() {
   const branch = document.getElementById('branch').value;
   const paid = new Map(payrollState.rows.map(row => [row.user_id, row]));
-  return payrollState.people.map(person => ({ ...person, row: paid.get(person.user_id), shop_id: paid.get(person.user_id)?.shop_id || payrollState.shopOf.get(person.user_id) }))
+  return payrollState.people.map(person => ({ ...person, row: paid.get(person.user_id), shop_id: paid.get(person.user_id)?.shop_id || person.shop_id || payrollState.shopOf.get(person.user_id) }))
     .filter(person => (person.row || (person.active && payrollState.editing.has(person.shop_id))) && (branch === 'all' || person.shop_id === branch))
     .sort((a, b) => Boolean(b.row) - Boolean(a.row));
 }
@@ -81,7 +81,7 @@ function drawPayrollList() {
   const due = rows.reduce((sum, row) => sum + Math.max(0, row.left), 0);
   document.getElementById('payroll-count').textContent = people.length ? `رواتب الشهر ${moneyText(total('monthly'))} · دُفع ${moneyText(total('paid'))} · الباقي للموظفين ${moneyText(due)}` : 'لا يوجد موظفون هنا. أضفهم من شاشة الموظفين.';
   const list = document.getElementById('payroll-list');
-  list.innerHTML = people.map(person => `<button class="customer-row ${person.user_id === payrollState.selectedId ? 'selected' : ''}" data-payroll-person="${person.user_id}"><span class="customer-row-info"><b>${escapeLiveText(person.full_name)}</b><small>${escapeLiveText(payrollShopName(person.shop_id))}${person.active ? '' : ' · حسابه موقوف'}</small></span><span class="customer-due">${person.row ? payrollLeft(person.row.left) : 'بلا راتب'}</span></button>`).join('');
+  list.innerHTML = people.map(person => `<button class="customer-row ${person.user_id === payrollState.selectedId ? 'selected' : ''}" data-payroll-person="${person.user_id}"><span class="customer-row-info"><b>${escapeLiveText(person.full_name)}</b><small>${escapeLiveText([person.job, payrollShopName(person.shop_id)].filter(Boolean).join(' · '))}${person.active ? '' : ' · موقوف'}</small></span><span class="customer-due">${person.row ? payrollLeft(person.row.left) : 'بلا راتب'}</span></button>`).join('');
   list.querySelectorAll('[data-payroll-person]').forEach(button => button.onclick = () => { payrollState.selectedId = button.dataset.payrollPerson; showSalesMessage(); drawPayrollList(); drawPayrollPanel(); });
 }
 

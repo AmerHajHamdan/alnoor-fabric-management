@@ -65,6 +65,9 @@
 !/supabase-033-five-cm.sql
 !/supabase-034-past-sales.sql
 !/supabase-035-merge-customers.sql
+!/supabase-036-workers.sql
+!/supabase-037-faster-lists.sql
+!/supabase-038-supplier-accounts.sql
 !/supabase-test-data.sql
 !/supabase/
 !/supabase/functions/

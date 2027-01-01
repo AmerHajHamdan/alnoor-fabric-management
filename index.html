@@ -12,11 +12,11 @@
   <link rel="icon" type="image/png" href="icon-180.png">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="preconnect" href="https://pbnyiljmscsjlbalgtte.supabase.co" crossorigin>
-  <link rel="preload" as="script" href="app.js?v=53">
-  <link rel="stylesheet" href="styles.css?v=53">
+  <link rel="preload" as="script" href="app.js?v=54">
+  <link rel="stylesheet" href="styles.css?v=54">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 </head><body class="auth-required at-icons">
-<section class="auth-gate" id="auth-gate" aria-labelledby="auth-title"><div class="auth-card"><div class="brand auth-brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div><h1 id="auth-title">تسجيل الدخول</h1><p id="auth-hint">أدخل رقم الموظف ورمزك. تستخدم الإدارة البريد وكلمة المرور.</p><form id="auth-form"><label class="auth-field">رقم الموظف أو البريد<input id="auth-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><label class="auth-field">الرمز أو كلمة المرور<input id="auth-password" type="password" autocomplete="current-password" required></label><button class="primary-btn" id="auth-submit" type="submit">دخول</button><div class="auth-message" id="auth-message" role="status"></div></form></div></section>
+<section class="auth-gate" id="auth-gate" aria-labelledby="auth-title"><div class="auth-card"><div class="brand auth-brand"><div class="brand-mark">ن</div><div><b>النور للأقمشة</b><small>إدارة الفروع</small></div></div><h1 id="auth-title">تسجيل الدخول</h1><p id="auth-hint">أدخل رقم الموظف ورمزك. تستخدم الإدارة البريد وكلمة المرور.</p><form id="auth-form"><label class="auth-field">رقم الموظف أو البريد<input id="auth-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required></label><label class="auth-field">الرمز أو كلمة المرور<input id="auth-password" type="password" autocomplete="current-password" required></label><button class="primary-btn" id="auth-submit" type="submit">دخول</button><button class="secondary-btn" id="auth-by-number" type="button" hidden>الدخول برقم الموظف</button><div class="auth-message" id="auth-message" role="status"></div></form></div></section>
 
 <div class="shell">
   <header class="top">
@@ -24,31 +24,32 @@
     <b class="logo">النور للأقمشة</b><b id="page-name"></b>
     <nav class="nav" hidden></nav>
     <select class="branch" id="branch" aria-label="المحل"><option value="all">كل المحلات</option></select>
-    <details class="me"><summary aria-label="الحساب"><span id="user-avatar">ن</span></summary><div><b id="user-name">—</b><small id="user-role"></small><button class="secondary-btn" id="reload-app">تحديث الشاشة</button><button class="secondary-btn" id="sign-out">تسجيل الخروج</button></div></details>
+    <button type="button" id="quick-out" aria-label="خروج سريع"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"></path></svg><span>خروج</span></button>
+    <details class="me"><summary aria-label="الحساب"><span id="user-avatar">ن</span></summary><div><b id="user-name">—</b><small id="user-role"></small><button class="secondary-btn" id="reload-app">تحديث الشاشة</button></div></details>
   </header>
   <main class="main"><button class="secondary-btn" id="list-back">رجوع إلى القائمة</button><section class="page"><div class="empty-cart">جارٍ التحميل…</div></section></main>
 </div><div class="toast" id="toast"></div>
-<script src="demo-data.js?v=53"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="supabase-startup.js?v=53"></script>
-<script src="employees.js?v=53"></script>
-<script src="inventory.js?v=53"></script>
-<script src="sales.js?v=53"></script>
-<script src="number-pad.js?v=53"></script>
-<script src="transfers.js?v=53"></script>
-<script src="treasury.js?v=53"></script>
-<script src="suppliers.js?v=53"></script>
-<script src="reports.js?v=53"></script>
-<script src="payroll.js?v=53"></script>
-<script src="expenses.js?v=53"></script>
-<script src="receipts.js?v=53"></script>
-<script src="shops.js?v=53"></script>
-<script src="marketers.js?v=53"></script>
-<script src="import.js?v=53"></script>
-<script src="stock-import.js?v=53"></script>
-<script src="records.js?v=53"></script>
-<script src="export.js?v=53"></script>
-<script src="past-sales.js?v=53"></script>
-<script src="sale-customer.js?v=53"></script>
-<script src="layout.js?v=53"></script>
+<script src="demo-data.js?v=54"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script src="supabase-startup.js?v=54"></script>
+<script src="employees.js?v=54"></script>
+<script src="inventory.js?v=54"></script>
+<script src="sales.js?v=54"></script>
+<script src="number-pad.js?v=54"></script>
+<script src="transfers.js?v=54"></script>
+<script src="treasury.js?v=54"></script>
+<script src="suppliers.js?v=54"></script>
+<script src="reports.js?v=54"></script>
+<script src="payroll.js?v=54"></script>
+<script src="expenses.js?v=54"></script>
+<script src="receipts.js?v=54"></script>
+<script src="shops.js?v=54"></script>
+<script src="marketers.js?v=54"></script>
+<script src="import.js?v=54"></script>
+<script src="stock-import.js?v=54"></script>
+<script src="records.js?v=54"></script>
+<script src="export.js?v=54"></script>
+<script src="past-sales.js?v=54"></script>
+<script src="sale-customer.js?v=54"></script>
+<script src="layout.js?v=54"></script>
 </body>
 </html>

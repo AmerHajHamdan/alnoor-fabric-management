@@ -241,3 +241,15 @@ body .sale[data-step=items] .sale-bar{bottom:calc(16px + env(safe-area-inset-bot
 .past-color td{background:#fbf7f1}.past-color td:first-child{padding-inline-start:28px}.past-file{display:inline-grid;place-items:center;cursor:pointer;position:relative;min-height:46px}.past-file input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 #past-screen{display:grid;gap:16px}#past-screen>*{min-width:0}#past-screen .category-chips{margin-bottom:14px}#page-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @media(min-width:900px){#past-screen .period-form{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* ---- Quick sign-out, and supplier accounts ---- */
+#quick-out{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;min-width:48px;min-height:48px;padding:0 14px;border:0;border-radius:12px;background:#ffffff2b;color:#fff;font-size:16px;font-weight:700;white-space:nowrap}
+#quick-out[hidden],#auth-by-number[hidden]{display:none}
+body.one-shop #quick-out{margin-inline-start:auto}body.one-shop .top .me{margin-inline-start:0}
+#auth-by-number{width:100%;min-height:48px;margin-top:10px}
+.cash-totals.two{grid-template-columns:1fr 1fr}.supplier-actions{flex-wrap:wrap}
+.supplier-table .cancelled{text-decoration:line-through;color:var(--muted)}.supplier-table td small{display:block;white-space:normal;color:var(--muted)}
+@media(min-width:801px){#supplier-screen{grid-template-columns:minmax(250px,1fr) minmax(0,2.1fr)}}
+#supplier-panel .period-form{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}#supplier-panel .period-form .field,#supplier-panel .period-form input{min-width:0}
+@media(max-width:700px){.top .branch{max-width:34vw}#quick-out{padding:0}#quick-out span{display:none}}
+#live-supplier-list .customer-row{flex-wrap:wrap}#live-supplier-list .customer-row-info{flex:1 1 110px;min-width:0;overflow-wrap:anywhere}

@@ -19,7 +19,7 @@ const MENU_PAGES = [
   { page: 'الصندوق والمصاريف', short: 'الصندوق', icon: 'M3 8h18v12H3zM7 8V4h10v4M10 14h4', needs: ['cash.open', 'cash.close', 'expense.create', 'expense.manage'] },
   { page: 'الخزينة', name: 'خزينة المحل', needs: ['treasury.view', 'treasury.manage'] },
   { page: 'المصاريف', needs: ['treasury.view', 'treasury.manage'] },
-  { page: 'الموردون', needs: ['supplier.manage'] },
+  { page: 'الموردون', needs: ['supplier.manage', 'treasury.manage'] },
   { page: 'الموظفون والرواتب', name: 'الموظفون', needs: ['users.manage'] },
   { page: 'الرواتب', needs: ['payroll.view'] },
   { page: 'الإيصالات والطباعة', needs: ['shop.settings'] },
@@ -118,6 +118,20 @@ function markPage(page) {
   window.scrollTo(0, 0);
 }
 
+// One touch ends this employee's turn and shows the sign-in for the next one. An open sale waits for whoever started it.
+async function quickSignOut() {
+  const button = document.getElementById('quick-out');
+  button.disabled = true;
+  document.body.classList.add('auth-required');
+  document.getElementById('auth-gate').hidden = false;
+  showAuthMessage('جارٍ الخروج…', false);
+  if (window.AlnoorLiveContext.role !== 'executive') { try { sessionStorage.setItem(NEXT_EMPLOYEE_KEY, '1'); } catch { /* the pad opens by touching the field */ } }
+  // The server is told, but a slow or missing connection does not keep anyone signed in on this device.
+  await Promise.race([db.auth.signOut({ scope: 'local' }).catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))]);
+  localStorage.removeItem(`sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`);
+  window.location.reload();
+}
+
 function drawAccount() {
   const context = window.AlnoorLiveContext;
   const shops = salesShops();
@@ -126,7 +140,7 @@ function drawAccount() {
   document.getElementById('user-role').textContent = context.role === 'executive' ? 'الإدارة' : shops.map(shop => receiptShopName(shop.name)).join('، ');
   // Opened from its icon, the page has no browser button for this.
   document.getElementById('reload-app').onclick = () => window.location.reload();
-  document.getElementById('sign-out').onclick = async () => { await db.auth.signOut({ scope: 'local' }); window.location.reload(); };
+  document.getElementById('quick-out').onclick = quickSignOut;
   document.body.classList.toggle('one-shop', shops.length === 1);
 }
 
