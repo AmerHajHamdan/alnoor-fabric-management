@@ -26,10 +26,11 @@ function idleLeft() {
   try { const { minutes, at } = JSON.parse(localStorage.getItem(IDLE_KEY)); return at + minutes * 60000 - Date.now(); } catch { return Infinity; }
 }
 const DEFAULT_SETTINGS = { cashier_max_discount: null, manager_max_discount: null, auto_sign_out_minutes: 0, auto_sign_out_management: false, hide_expected_cash: false };
-async function loadCompanySettings() {
-  const { data, error } = await db.from('company_settings').select(Object.keys(DEFAULT_SETTINGS).join()).limit(1).maybeSingle();
+// Each shop has its own rules; the answer holds those of the shops this account works in.
+async function loadShopSettings() {
+  const { data, error } = await db.from('shop_settings').select(`shop_id,${Object.keys(DEFAULT_SETTINGS).join()}`);
   if (error) throw error;
-  const settings = { ...DEFAULT_SETTINGS, ...data };
+  const settings = new Map(data.map(row => [row.shop_id, row]));
   if (window.AlnoorLiveContext) window.AlnoorLiveContext.settings = settings;
   return settings;
 }
@@ -75,7 +76,7 @@ async function loadCompanyData(user) {
     db.from('warehouses').select('id,name,city,active,company_id').order('name'),
     db.from('shop_memberships').select('role,permission_overrides').eq('user_id', user.id).eq('active', true),
     // The database keeps the rules; without an answer the screens only miss the early hints.
-    loadCompanySettings().catch(() => DEFAULT_SETTINGS)
+    loadShopSettings().catch(() => new Map())
   ]);
   if (membershipResult.error) throw membershipResult.error;
   if (profileResult.error) throw profileResult.error;
@@ -182,7 +183,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=67'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=68'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
