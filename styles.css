@@ -93,7 +93,6 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .sale{display:grid;grid-template-columns:minmax(0,1fr) 400px;align-items:start;color:#2f1c25;font-size:16px;line-height:1.5}
 .sale-goods{padding:24px}#sale-list,#sale-colors{display:grid;gap:16px}#sale-list p{margin-block:0}#sale-list p:empty{display:none}.sale h1,.sale h2{margin:0;font-size:25px;line-height:1.3}
 .sale input,.sale select{width:100%;min-height:48px;border:1px solid #cdbfb4;border-radius:10px;background:#fff;color:inherit;padding:0 14px;font-size:16px}
-.sale #sale-search{margin:0;min-height:58px;font-size:18px}
 .sale-side{position:sticky;top:var(--top);min-height:calc(100vh - var(--top));min-height:calc(100dvh - var(--top));max-height:calc(100dvh - var(--top));overflow:auto;background:#fff;border-inline-start:1px solid #ddd0c4;padding:22px 24px}
 .sale-side>div,.sale-cart,.sale-pay,.sale-done{display:flex;flex-direction:column;gap:14px}.sale-side>div{min-height:calc(100dvh - var(--top) - 44px)}.sale-cart,.sale-pay{flex:1}
 .sale-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}.sale-grid.small{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
@@ -149,7 +148,6 @@ body:not(.detail-open) .customer-grid:has(.customer-list)>section:last-child,bod
 .sale{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch}
 .sale-goods{padding:0;min-height:0}#sale-list,#sale-colors{height:100%;display:flex;flex-direction:column;padding-top:24px}
 #sale-list>*,#sale-colors>*{flex:none;margin-inline:var(--side)}.sale-goods{--side:24px}
-.sale #sale-search{width:auto;margin:0 var(--side)}
 #sale-list>.sale-grid,#sale-colors>.sale-grid{flex:1;min-height:0;margin:0;padding:4px var(--side) 24px;align-content:start;grid-auto-rows:max-content}
 .sale-side{position:static;min-height:0;max-height:none;overflow:hidden;padding:0}
 .sale-side>div{height:100%;min-height:0}.sale-cart,.sale-pay{min-height:0;padding:22px 0 18px}.sale-cart>*,.sale-pay>*{flex:none;padding-inline:24px}

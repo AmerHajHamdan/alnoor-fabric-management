@@ -194,7 +194,7 @@ window.renderLivePOS = async function (message = '', done = null) {
   }
   // A refused or unanswered sale opens on the payment, where it is sent again.
   saleStep = done ? 'done' : saleCart.pending || message ? 'pay' : 'items';
-  document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><button class="sale-plain sale-customer-open phone-customer"></button><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><input id="sale-search" aria-label="بحث في الأصناف" placeholder="اكتب رقم الصنف أو اسمه أو اللون"><div class="category-chips" id="sale-chips" hidden></div><p class="sale-note" id="sale-count" role="status"></p><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
+  document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><button class="sale-plain sale-customer-open phone-customer"></button><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><div class="category-chips" id="sale-chips" hidden></div><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
   showSalesMessage(message);
   try {
     const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories, discountLimit, { data: cut, error: cutError }] = await Promise.all([
@@ -240,7 +240,6 @@ window.renderLivePOS = async function (message = '', done = null) {
     open.onclick = () => openNavPage('الصندوق والمصاريف');
     block.append(open);
   }
-  document.getElementById('sale-search').oninput = drawSaleProducts;
   drawSaleProducts();
   drawSaleCart();
 };
@@ -261,22 +260,18 @@ function setSaleStep(step) {
 }
 
 function drawSaleProducts() {
-  const query = westernDigits(document.getElementById('sale-search').value).toLowerCase();
   const inCategory = drawCategoryChips('sale-chips', saleData, saleData.products, drawSaleProducts);
-  // Typed words look in every category, so an item is never missed because of the chosen one.
-  const rows = saleData.products.filter(product => (query || inCategory(product)) && `${product.code} ${product.name} ${product.colors.map(color => `${color.color_code} ${color.color_name}`).join(' ')}`.toLowerCase().includes(query));
-  const shown = rows.slice(0, 60);
+  const rows = saleData.products.filter(inCategory);
   document.getElementById('sale-list').hidden = false;
   document.getElementById('sale-colors').hidden = true;
-  document.getElementById('sale-count').textContent = shown.length < rows.length ? `أول ${shown.length} من ${rows.length}، ابحث لتضييق القائمة` : '';
   const box = document.getElementById('sale-products');
-  box.innerHTML = shown.map(product => {
+  box.innerHTML = rows.map(product => {
     const unit = product.colors[0].unit;
     const prices = product.colors.map(color => toCents(color.price_lyd));
     const low = Math.min(...prices);
     const total = product.colors.reduce((sum, color) => sum + saleStock(color.id), 0);
     return `<button class="sale-card" data-product="${product.id}">${salePicture(product)}<strong>${escapeLiveText(product.code)}</strong><b>${escapeLiveText(product.name)}</b><span><span class="${total > 0 ? '' : 'sale-none'}">${formatQuantity(total, unit)} ${INVENTORY_UNITS[unit]}</span><b>${low === Math.max(...prices) ? '' : 'من '}${formatCents(low)}</b></span></button>`;
-  }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف مطابقة.' : 'لا توجد أصناف لهذا المحل بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
+  }).join('') || `<div class="sale-empty">${saleData.products.length ? 'لا توجد أصناف في هذا التصنيف.' : 'لا توجد أصناف لهذا المحل بعد. تضيفها الإدارة من شاشة المخزون.'}</div>`;
   box.scrollTop = 0;
   box.querySelectorAll('[data-product]').forEach(button => button.onclick = () => {
     const product = saleData.byProduct.get(button.dataset.product);
@@ -319,7 +314,6 @@ function showSaleColors(product) {
   document.getElementById('sale-colors-back').focus();
   box.querySelectorAll('[data-color]').forEach(button => button.onclick = () => {
     addSaleItem(saleData.variants.get(button.dataset.color));
-    document.getElementById('sale-search').value = '';
     back();
   });
 }
