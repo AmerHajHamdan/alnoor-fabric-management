@@ -4,7 +4,7 @@ const SIGN_OUT_MINUTES = [2, 3, 5, 10, 15, 30, 60];
 // Opened from here; management has no separate icon for those marked `inside`.
 const SETTINGS_LINKS = [
   { page: 'الفروع والمخازن', inside: true, name: 'المحلات والمخازن', about: 'الأسماء، والمخزن، وزيادة القص، وعمولة البطاقة' },
-  { page: 'الإيصالات والطباعة', inside: true, about: 'هاتف الإيصال وعنوانه وجملته، وعنوان الطابعة' },
+  { page: 'الإيصالات والطباعة', inside: true, about: 'تصميم الفاتورة واللوجو، والهاتف والعنوان، والطابعة' },
   { page: 'المخزون والأصناف', name: 'تصنيفات الأصناف', about: 'المجموعات مثل أقمشة الستائر والجلسات', before: () => Object.assign(inventoryState, { editing: '', productId: null, variantId: null }) },
   { page: 'الموظفون والرواتب', name: 'الموظفون والصلاحيات', about: 'الدخول، والدور، وما يُسمح لكل موظف' },
   { page: 'سجل التغييرات', inside: true, about: 'من غيّر الأسعار والصلاحيات والإعدادات، ومتى' },

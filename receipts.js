@@ -13,7 +13,79 @@ const ltrText = text => `\u2066${text}\u2069`;
 const receiptTime = (value, withTime = true) => ltrText(new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) }).replace(',', ''));
 const receiptShopName = name => String(name || '').replace(/^النور للأقمشة\s*[-—–]\s*/, '');
 
-// Lines: { text, size, bold, center }, { label, value, bold, size } or { rule: true }.
+// How a shop's receipt looks. Whatever a shop has not chosen stays as written here.
+const RECEIPT_DESIGN = { logo: '', logoSize: 'medium', title: 'النور للأقمشة', showTitle: true, showShop: true, extra: '', paper: 'فاتورة بيع', showCustomer: true, showSeller: true, showNote: true, items: 'two', product: 'both', colorName: true, textSize: 'normal', itemRules: false, showCount: false, showPrinted: true };
+const RECEIPT_CHOICES = {
+  logo: { '': 'بلا لوجو', alnoor: 'لوجو النور', custom: 'صورة من الجهاز' },
+  logoSize: { small: 'صغير', medium: 'متوسط', large: 'كبير' },
+  items: { two: 'سطران لكل صنف', one: 'سطر واحد مختصر', table: 'جدول بأعمدة' },
+  product: { both: 'الرقم والاسم', name: 'الاسم فقط', code: 'الرقم فقط' },
+  textSize: { small: 'صغير', normal: 'عادي', large: 'كبير' }
+};
+const LOGO_WIDTHS = { small: 160, medium: 250, large: 380 };
+const ITEM_SIZES = { small: 20, normal: 24, large: 29 };
+const receiptDesign = settings => ({ ...RECEIPT_DESIGN, ...settings.design });
+
+// The app's own logo is light on maroon, so it is turned round for white paper. Greys become dots, as the printer has no grey.
+const loadPicture = async source => { const image = new Image(); image.src = source; await image.decode(); return image; };
+async function receiptLogo(settings) {
+  const { logo, logoSize } = receiptDesign(settings);
+  const own = logo === 'alnoor';
+  if (!own && !(logo === 'custom' && settings.logo)) return null;
+  let image;
+  // A receipt without its logo is better than none.
+  try { image = await loadPicture(own ? 'icon-512.png' : settings.logo); } catch { return null; }
+  const [x, y, w, h] = own ? [88, 36, 336, 440] : [0, 0, image.naturalWidth, image.naturalHeight];
+  const scale = Math.min((LOGO_WIDTHS[logoSize] || LOGO_WIDTHS.medium) / w, 420 / h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, x, y, w, h, 0, 0, canvas.width, canvas.height);
+  const picture = context.getImageData(0, 0, canvas.width, canvas.height);
+  const grey = Float32Array.from({ length: canvas.width * canvas.height }, (_, dot) => {
+    const [red, green, blue] = picture.data.subarray(dot * 4, dot * 4 + 3);
+    const light = red * 0.3 + green * 0.59 + blue * 0.11;
+    return Math.min(255, Math.max(0, own ? (200 - light) * 2.5 : (light - 110) * 2.4));
+  });
+  for (let dot = 0; dot < grey.length; dot++) {
+    const value = grey[dot] < 128 ? 0 : 255;
+    const rest = own ? 0 : grey[dot] - value;
+    const column = dot % canvas.width;
+    if (column + 1 < canvas.width) grey[dot + 1] += rest * 7 / 16;
+    if (column) grey[dot + canvas.width - 1] += rest * 3 / 16;
+    grey[dot + canvas.width] += rest * 5 / 16;
+    if (column + 1 < canvas.width) grey[dot + canvas.width + 1] += rest / 16;
+    picture.data.fill(value, dot * 4, dot * 4 + 3);
+  }
+  context.putImageData(picture, 0, 0);
+  return canvas;
+}
+
+// A chosen picture is made small enough to keep with the shop's settings.
+async function shrinkLogo(file) {
+  const address = URL.createObjectURL(file);
+  try {
+    const image = await loadPicture(address);
+    for (const [width, type] of [[380, 'image/png'], [300, 'image/png'], [380, 'image/jpeg'], [240, 'image/jpeg'], [160, 'image/jpeg']]) {
+      const scale = Math.min(1, width / image.naturalWidth, width * 1.2 / image.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const text = canvas.toDataURL(type, 0.8);
+      if (text.length <= 32000) return text;
+    }
+  } finally { URL.revokeObjectURL(address); }
+  throw new Error('too large');
+}
+
+// Lines: { text, size, bold, center }, { label, value, bold, size }, { cells: [{ text, part }], bold, size }, { picture } or { rule: true }.
 function drawReceipt(lines) {
   const margin = 12;
   const inner = RECEIPT_WIDTH - margin * 2;
@@ -38,8 +110,14 @@ function drawReceipt(lines) {
   const placed = lines.map(line => {
     const top = height;
     if (line.rule) { height += 22; return { ...line, top }; }
+    if (line.picture) { height += line.picture.height + 12; return { ...line, top }; }
     setFont(line);
     const step = Math.round((line.size || 24) * 1.5);
+    if (line.cells) {
+      const cells = line.cells.map(cell => ({ ...cell, rows: wrap(cell.text, inner * cell.part - 8) }));
+      height += Math.max(...cells.map(cell => cell.rows.length)) * step;
+      return { ...line, top, step, cells };
+    }
     const rows = line.value === undefined ? wrap(line.text, inner) : wrap(line.label, inner - context.measureText(line.value).width - 16);
     height += rows.length * step;
     return { ...line, top, step, rows };
@@ -51,7 +129,20 @@ function drawReceipt(lines) {
   context.textBaseline = 'middle';
   for (const line of placed) {
     if (line.rule) { context.fillRect(margin, line.top + 10, inner, 2); continue; }
+    if (line.picture) { context.drawImage(line.picture, Math.round((RECEIPT_WIDTH - line.picture.width) / 2), line.top); continue; }
     setFont(line);
+    if (line.cells) {
+      // The first column starts at the right, the last ends at the left, and those between stand in the middle.
+      let edge = RECEIPT_WIDTH - margin;
+      line.cells.forEach((cell, index) => {
+        const width = inner * cell.part;
+        const last = index === line.cells.length - 1;
+        context.textAlign = !index ? 'right' : last ? 'left' : 'center';
+        cell.rows.forEach((row, place) => context.fillText(row, !index ? edge : last ? margin : edge - width / 2, line.top + line.step * (place + 0.5)));
+        edge -= width;
+      });
+      continue;
+    }
     line.rows.forEach((row, index) => {
       const y = line.top + line.step * (index + 0.5);
       context.textAlign = line.center ? 'center' : 'right';
@@ -103,22 +194,59 @@ function printWithDevice(canvas) {
 }
 
 const loadReceiptSettings = async shopId => {
-  const { data, error } = await db.from('shop_receipts').select('phone,address,closing_line,printer_ip').eq('shop_id', shopId).maybeSingle();
+  const { data, error } = await db.from('shop_receipts').select('phone,address,closing_line,printer_ip,design,logo').eq('shop_id', shopId).maybeSingle();
   if (error) throw error;
-  return data || {};
+  const settings = data || {};
+  return { ...settings, picture: await receiptLogo(settings) };
 };
-const receiptHead = (settings, shopName, title) => [
-  { text: 'النور للأقمشة', size: 40, bold: true, center: true },
-  { text: receiptShopName(shopName), size: 26, center: true },
-  ...(settings.address ? [{ text: settings.address, size: 22, center: true }] : []),
-  ...(settings.phone ? [{ text: `هاتف: ${ltrText(settings.phone)}`, size: 22, center: true }] : []),
-  { rule: true }, { text: title, size: 28, bold: true, center: true }
-];
+const receiptHead = (settings, shopName, title) => {
+  const design = receiptDesign(settings);
+  return [
+    ...(settings.picture ? [{ picture: settings.picture }] : []),
+    ...(design.showTitle && design.title ? [{ text: design.title, size: 40, bold: true, center: true }] : []),
+    ...(design.showShop ? [{ text: receiptShopName(shopName), size: 26, center: true }] : []),
+    ...(settings.address ? [{ text: settings.address, size: 22, center: true }] : []),
+    ...(settings.phone ? [{ text: `هاتف: ${ltrText(settings.phone)}`, size: 22, center: true }] : []),
+    ...(design.extra ? [{ text: design.extra, size: 22, center: true }] : []),
+    { rule: true }, { text: title, size: 28, bold: true, center: true }
+  ];
+};
 const receiptFoot = settings => [
   { rule: true },
   ...(settings.closing_line ? [{ text: settings.closing_line, size: 24, center: true }] : []),
-  { text: `طُبع في ${receiptTime(new Date())}`, size: 18, center: true }
+  ...(receiptDesign(settings).showPrinted ? [{ text: `طُبع في ${receiptTime(new Date())}`, size: 18, center: true }] : [])
 ];
+
+// The goods, the way the shop chose to show them.
+function receiptItems(settings, lines) {
+  const design = receiptDesign(settings);
+  const size = ITEM_SIZES[design.textSize] || ITEM_SIZES.normal;
+  const nameOf = line => {
+    const [code, name, color] = [ltrText(line.product_code_snapshot), line.product_name_snapshot, line.color_code_snapshot];
+    // An item brought over by its name only has no code, and one without a name repeats its code.
+    const product = !color ? name : name === line.product_code_snapshot || design.product === 'code' ? code : design.product === 'name' ? name : `${code} - ${name}`;
+    const colorName = design.colorName && line.color_name_snapshot && ![color, `اللون ${color}`].includes(line.color_name_snapshot) ? ` ${line.color_name_snapshot}` : '';
+    return color ? `${product} · لون ${ltrText(color)}${colorName}` : product;
+  };
+  const amount = line => `${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]}`;
+  const price = line => formatCents(toCents(line.unit_price_lyd));
+  const total = line => formatCents(toCents(line.line_total_lyd));
+  const parts = [0.4, 0.2, 0.18, 0.22];
+  const cells = texts => texts.map((text, index) => ({ text, part: parts[index] }));
+  const shown = {
+    two: line => [{ text: nameOf(line), size, bold: true }, { label: `${amount(line)} × ${price(line)}`, value: total(line), size }],
+    one: line => [{ label: `${nameOf(line)} · ${amount(line)} × ${price(line)}`, value: total(line), size }],
+    table: line => [{ cells: cells([nameOf(line), amount(line), price(line), total(line)]), size: size - 2 }]
+  }[design.items] || (() => []);
+  const sums = Object.keys(INVENTORY_UNITS).map(unit => [unit, lines.filter(line => line.unit === unit).reduce((sum, line) => sum + toHundredths(line.quantity), 0)]).filter(([, sum]) => sum);
+  return [
+    { rule: true },
+    ...(design.items === 'table' ? [{ cells: cells(['الصنف', 'الكمية', 'السعر', 'المجموع']), size: size - 2, bold: true }, { rule: true }] : []),
+    ...lines.flatMap((line, index) => [...(design.itemRules && index ? [{ rule: true }] : []), ...shown(line)]),
+    { rule: true },
+    ...(design.showCount ? [{ label: `عدد الأصناف: ${lines.length}`, value: sums.map(([unit, sum]) => `${formatQuantity(sum, unit)} ${INVENTORY_UNITS[unit]}`).join(' + ') }] : [])
+  ];
+}
 
 // Read fresh each time, so a reprint shows what has been collected or returned since.
 async function loadReceipt(invoiceId, paymentId) {
@@ -143,6 +271,7 @@ async function loadReceipt(invoiceId, paymentId) {
   const customerLine = customer?.data ? [{ text: `العميل: ${customer.data.name}` }] : [];
   const payment = payments.find(row => row.id === paymentId);
   if (paymentId && !payment) throw new Error('الدفعة غير موجودة.');
+  const design = receiptDesign(settings);
   const rows = payment ? [
     ...receiptHead(settings, shopName, 'سند قبض'),
     { text: `التاريخ: ${receiptTime(payment.created_at)}` }, ...customerLine,
@@ -153,15 +282,10 @@ async function loadReceipt(invoiceId, paymentId) {
     { label: invoice.kind === 'opening' ? 'المتبقي من الرصيد السابق' : 'المتبقي على الفاتورة الآن', value: moneyText(due) },
     ...receiptFoot(settings)
   ] : [
-    ...receiptHead(settings, shopName, `فاتورة بيع ${ltrText(invoice.invoice_number)}`),
-    { text: `التاريخ: ${receiptTime(invoice.created_at)}` }, ...customerLine, { text: `البائع: ${staffName(staff, invoice.created_by)}` },
-    ...(invoice.note ? [{ text: `ملاحظة: ${invoice.note}`, bold: true }] : []),
-    { rule: true },
-    ...lines.flatMap(line => [
-      { text: line.color_code_snapshot ? `${ltrText(line.product_code_snapshot)} - ${line.product_name_snapshot} · ${ltrText(line.color_code_snapshot)} ${line.color_name_snapshot || ''}` : line.product_name_snapshot, bold: true },
-      { label: `${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}`, value: formatCents(toCents(line.line_total_lyd)) }
-    ]),
-    { rule: true },
+    ...receiptHead(settings, shopName, `${design.paper || RECEIPT_DESIGN.paper} ${ltrText(invoice.invoice_number)}`),
+    { text: `التاريخ: ${receiptTime(invoice.created_at)}` }, ...(design.showCustomer ? customerLine : []), ...(design.showSeller ? [{ text: `البائع: ${staffName(staff, invoice.created_by)}` }] : []),
+    ...(invoice.note && design.showNote ? [{ text: `ملاحظة: ${invoice.note}`, bold: true }] : []),
+    ...receiptItems(settings, lines),
     ...(cents.discount ? [{ label: 'المجموع', value: moneyText(cents.subtotal) }, { label: 'الخصم', value: moneyText(cents.discount) }] : []),
     { label: 'الإجمالي', value: moneyText(cents.total), size: 30, bold: true },
     ...(cents.returned ? [{ label: 'المرتجع', value: moneyText(cents.returned) }] : []),
@@ -275,7 +399,7 @@ window.renderLiveReceipts = async function () {
   const shop = salesShop();
   const page = document.querySelector('.page');
   if (!shop) { page.innerHTML = '<div class="empty-cart">لا يوجد محل متاح لحسابك.</div>'; return; }
-  page.innerHTML = `<div class="pos-head"><div><h1>الإيصالات والطباعة</h1><p>ما يُطبع على إيصال المحل، وعنوان طابعته.</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="customer-grid"><section class="card pos-panel" id="receipts-form"><div class="subtle">جارٍ التحميل…</div></section><section class="card pos-panel"><h2>شكل الإيصال</h2><div class="receipt-preview" id="receipts-sample"></div></section></div>`;
+  page.innerHTML = `<div class="pos-head"><div><h1>الإيصالات والطباعة</h1><p>تصميم الفاتورة المطبوعة، وعنوان الطابعة. كل تغيير يظهر في المعاينة فورًا.</p></div><div class="pos-toolbar"></div></div><div class="hint" id="sales-message" role="status" hidden></div><div class="customer-grid"><section class="card pos-panel" id="receipts-form"><div class="subtle">جارٍ التحميل…</div></section><section class="card pos-panel receipt-side"><h2>معاينة الفاتورة</h2><div class="receipt-preview" id="receipts-sample"></div></section></div>`;
   let settings, mayEdit;
   try {
     [settings, mayEdit] = await Promise.all([loadReceiptSettings(shop.id), mayInShop(shop.id, 'shop.settings')]);
@@ -285,17 +409,42 @@ window.renderLiveReceipts = async function () {
   }
   if (request !== salesRequest) return;
   const field = (id, label, value, extra = '') => `<div class="field"><label for="${id}">${label}</label><input id="${id}" value="${escapeLiveText(value || '')}" ${mayEdit ? '' : 'disabled'} ${extra}></div>`;
-  document.getElementById('receipts-form').innerHTML = `<div data-form><h2>${escapeLiveText(shop.name)}</h2>${field('receipt-phone', 'الهاتف', settings.phone, 'maxlength="60" dir="ltr"')}${field('receipt-address', 'العنوان', settings.address, 'maxlength="160"')}${field('receipt-closing', 'جملة آخر الإيصال', settings.closing_line, 'maxlength="160" placeholder="مثال: شكرًا لزيارتكم"')}${field('receipt-ip', 'عنوان الطابعة على الشبكة', settings.printer_ip, 'dir="ltr" inputmode="decimal" placeholder="192.168.1.50"')}${mayEdit ? '<button class="primary-btn" id="receipts-save">حفظ</button>' : '<div class="subtle">تعديل هذه البيانات للمدير.</div>'}</div><button class="secondary-btn" id="receipts-test">طباعة إيصال تجربة</button><h3>تجهيز الجهاز، مرة واحدة</h3><ul class="receipt-help"><li><b>ويندوز وماك وأندرويد:</b> استعمل كروم أو Edge محدّثًا. عند أول طباعة يسأل المتصفح عن الوصول إلى الشبكة المحلية، فاضغط «سماح».</li><li><b>آيباد وآيفون:</b> يجب تثبيت شهادة الطابعة على الجهاز والوثوق بها قبل أول طباعة.</li><li>الجهاز والطابعة على شبكة المحل نفسها، وعنوان الطابعة ثابت لا يتغير.</li></ul>`;
+  const design = receiptDesign(settings);
+  const off = mayEdit ? '' : 'disabled';
+  const pick = (key, label) => `<div class="field"><label for="design-${key}">${label}</label><select id="design-${key}" data-design="${key}" ${off}>${Object.entries(RECEIPT_CHOICES[key]).map(([value, text]) => `<option value="${value}" ${value === design[key] ? 'selected' : ''}>${text}</option>`).join('')}</select></div>`;
+  const words = (key, label, length, hint = '') => `<div class="field"><label for="design-${key}">${label}</label><input id="design-${key}" data-design="${key}" maxlength="${length}" value="${escapeLiveText(design[key])}" placeholder="${hint}" ${off}></div>`;
+  const check = (key, label) => `<label class="receipt-check"><input type="checkbox" data-design="${key}" ${design[key] ? 'checked' : ''} ${off}> ${label}</label>`;
+  const designForm = `<h3>رأس الفاتورة</h3><div class="customer-form">${pick('logo', 'اللوجو')}${pick('logoSize', 'حجم اللوجو')}</div><div class="field" id="receipt-logo-box" hidden><label for="receipt-logo">صورة اللوجو</label><input type="file" id="receipt-logo" accept="image/*" ${off}><small>الأفضل لوجو غامق على خلفية بيضاء، لأن الطابعة تطبع بالأسود فقط.</small></div>${words('title', 'الاسم الكبير', 40)}${words('extra', 'سطر إضافي تحت العنوان', 80, 'مثل: فيسبوك أو واتساب')}${words('paper', 'عنوان الورقة', 30)}<div class="receipt-checks">${check('showTitle', 'الاسم الكبير')}${check('showShop', 'اسم المحل')}</div><h3>الأصناف</h3><div class="customer-form">${pick('items', 'طريقة العرض')}${pick('product', 'الصنف يظهر بـ')}${pick('textSize', 'حجم الخط')}</div><div class="receipt-checks">${check('colorName', 'اسم اللون مع رقمه')}${check('itemRules', 'خط بين الأصناف')}${check('showCount', 'عدد الأصناف ومجموع الأمتار')}</div><h3>ما يظهر أيضًا</h3><div class="receipt-checks">${check('showCustomer', 'اسم العميل')}${check('showSeller', 'اسم البائع')}${check('showNote', 'ملاحظة الفاتورة')}${check('showPrinted', 'وقت الطباعة')}</div>`;
+  document.getElementById('receipts-form').innerHTML = `<div data-form><h2>${escapeLiveText(shop.name)}</h2>${designForm}<h3>بيانات المحل والطابعة</h3>${field('receipt-phone', 'الهاتف', settings.phone, 'maxlength="60" dir="ltr"')}${field('receipt-address', 'العنوان', settings.address, 'maxlength="160"')}${field('receipt-closing', 'جملة آخر الإيصال', settings.closing_line, 'maxlength="160" placeholder="مثال: شكرًا لزيارتكم"')}${field('receipt-ip', 'عنوان الطابعة على الشبكة', settings.printer_ip, 'dir="ltr" inputmode="decimal" placeholder="192.168.1.50"')}${mayEdit ? `${isManagement() && salesShops().length > 1 ? '<label class="receipt-check"><input type="checkbox" id="receipt-all"> طبّق التصميم واللوجو على كل المحلات</label>' : ''}<button class="primary-btn" id="receipts-save">حفظ</button>` : '<div class="subtle">تعديل هذه البيانات للمدير.</div>'}</div><button class="secondary-btn" id="receipts-test">طباعة إيصال تجربة</button><h3>تجهيز الجهاز، مرة واحدة</h3><ul class="receipt-help"><li><b>ويندوز وماك وأندرويد:</b> استعمل كروم أو Edge محدّثًا. عند أول طباعة يسأل المتصفح عن الوصول إلى الشبكة المحلية، فاضغط «سماح».</li><li><b>آيباد وآيفون:</b> يجب تثبيت شهادة الطابعة على الجهاز والوثوق بها قبل أول طباعة.</li><li>الجهاز والطابعة على شبكة المحل نفسها، وعنوان الطابعة ثابت لا يتغير.</li></ul>`;
   const value = id => document.getElementById(id).value.trim();
-  const typed = () => ({ phone: value('receipt-phone'), address: value('receipt-address'), closing_line: value('receipt-closing') });
-  const sample = () => {
+  let logo = settings.logo || '';
+  const chosen = () => Object.fromEntries([...document.querySelectorAll('#receipts-form [data-design]')].map(box => [box.dataset.design, box.type === 'checkbox' ? box.checked : box.value.trim()]));
+  const typed = () => ({ phone: value('receipt-phone'), address: value('receipt-address'), closing_line: value('receipt-closing'), design: chosen(), logo });
+  const goods = [['2714', 'فيرونا', '05', 'بيج', 12.5, 25], ['2607', 'ميلانو', '11', 'اللون 11', 3, 35], ['D900', 'هولند', '04', 'اللون 04', 4.5, 23]].map(([code, name, color, colorName, quantity, price]) => ({ product_code_snapshot: code, product_name_snapshot: name, color_code_snapshot: color, color_name_snapshot: colorName, unit: 'meter', quantity, unit_price_lyd: price, line_total_lyd: quantity * price }));
+  const subtotal = goods.reduce((sum, line) => sum + toCents(line.line_total_lyd), 0);
+  let drawing = 0;
+  const sample = async () => {
+    const turn = ++drawing;
     const now = typed();
-    const canvas = drawReceipt([...receiptHead(now, shop.name, 'إيصال تجربة'), { text: 'ليست فاتورة بيع', center: true }, { rule: true }, { text: `${ltrText('2714')} - اسم الصنف · ${ltrText('01')} اللون`, bold: true }, { label: '12.5 متر × 8.00', value: '100.00' }, { rule: true }, { label: 'الإجمالي', value: moneyText(10000), size: 30, bold: true }, ...receiptFoot(now)]);
-    document.getElementById('receipts-sample').replaceChildren(canvas);
+    now.picture = await receiptLogo(now);
+    const box = document.getElementById('receipts-sample');
+    const canvas = drawReceipt([...receiptHead(now, shop.name, `${now.design.paper || RECEIPT_DESIGN.paper} ${ltrText('0000')}`), { text: 'تجربة، ليست فاتورة بيع', center: true }, { text: `التاريخ: ${receiptTime(new Date())}` },
+      ...(now.design.showCustomer ? [{ text: 'العميل: اسم العميل' }] : []), ...(now.design.showSeller ? [{ text: 'البائع: اسم البائع' }] : []), ...(now.design.showNote ? [{ text: 'ملاحظة: يستلمها السائق', bold: true }] : []),
+      ...receiptItems(now, goods), { label: 'المجموع', value: moneyText(subtotal) }, { label: 'الخصم', value: moneyText(2100) }, { label: 'الإجمالي', value: moneyText(subtotal - 2100), size: 30, bold: true }, { label: 'مدفوع نقدًا', value: moneyText(20000) }, { label: 'المتبقي على العميل', value: moneyText(subtotal - 22100), bold: true }, ...receiptFoot(now)]);
+    if (turn === drawing && box?.isConnected) box.replaceChildren(canvas);
     return canvas;
   };
+  const showLogoBox = () => { document.getElementById('receipt-logo-box').hidden = document.getElementById('design-logo').value !== 'custom'; };
+  showLogoBox();
   sample();
-  ['receipt-phone', 'receipt-address', 'receipt-closing'].forEach(id => document.getElementById(id).addEventListener('input', sample));
+  document.getElementById('receipts-form').addEventListener('input', event => { if (event.target.matches('[data-design],#receipt-phone,#receipt-address,#receipt-closing')) { showLogoBox(); sample(); } });
+  document.getElementById('receipt-logo').onchange = async event => {
+    const [file] = event.target.files;
+    if (!file) return;
+    showSalesMessage();
+    try { logo = await shrinkLogo(file); } catch { return showSalesMessage('تعذر استعمال هذه الصورة. اختر صورة PNG أو JPG أبسط.'); }
+    if (event.target.isConnected) sample();
+  };
   const test = document.getElementById('receipts-test');
   test.onclick = async () => {
     const ip = westernDigits(value('receipt-ip'));
@@ -303,11 +452,15 @@ window.renderLiveReceipts = async function () {
     test.disabled = true;
     showSalesMessage('جارٍ الإرسال إلى الطابعة…');
     let result = 'وصل إيصال التجربة إلى الطابعة وطُبع.';
-    try { await sendToPrinter(ip, sample()); } catch (error) { result = error.message; }
+    try { await sendToPrinter(ip, await sample()); } catch (error) { result = error.message; }
     if (!test.isConnected) return;
     test.disabled = false;
     showSalesMessage(result);
   };
   const save = document.getElementById('receipts-save');
-  if (save) save.onclick = () => sendSalesForm(save, 'save_shop_receipt', { p_shop_id: shop.id, p_phone: value('receipt-phone'), p_address: value('receipt-address'), p_closing_line: value('receipt-closing'), p_printer_ip: westernDigits(value('receipt-ip')) }, window.renderLiveReceipts, () => 'حُفظت بيانات الإيصال.');
+  if (save) save.onclick = () => {
+    if (value('design-logo') === 'custom' && !logo) return showSalesMessage('اختر صورة اللوجو أولًا.');
+    const all = Boolean(document.getElementById('receipt-all')?.checked);
+    sendSalesForm(save, 'save_shop_receipt', { p_shop_id: shop.id, p_phone: value('receipt-phone'), p_address: value('receipt-address'), p_closing_line: value('receipt-closing'), p_printer_ip: westernDigits(value('receipt-ip')), p_design: chosen(), p_logo: logo, p_all: all }, window.renderLiveReceipts, () => all ? 'حُفظ التصميم لكل المحلات.' : 'حُفظ تصميم الفاتورة وبيانات المحل.');
+  };
 };
