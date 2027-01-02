@@ -4,13 +4,14 @@ const LOG_KINDS = {
   customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'customers.merge', 'customers.past_invoices', 'customers.past_invoice_deleted', 'customers.delete', 'suppliers.delete', 'marketers.update', 'invoices.update']],
   employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'employee_details.insert', 'employee_details.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset', 'employee.access_given']],
   shops: ['المحلات والإعدادات', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update', 'shop_settings.insert', 'shop_settings.update', 'company_settings.insert', 'company_settings.update']],
+  payments: ['طرق الدفع', ['customer_payments.method']],
   backup: ['نسخ البيانات', ['backup.download', 'past_sales.load']]
 };
 const LOG_TITLES = {
   'product_categories.insert': 'أُضيف تصنيف', 'product_categories.update': 'عُدّل تصنيف', 'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
   'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.past_invoices': 'نُقلت فواتير قديمة لعميل', 'customers.past_invoice_deleted': 'حُذفت فاتورة منقولة', 'customers.delete': 'حُذف عميل بلا حركات', 'suppliers.delete': 'حُذف مورد بلا حركات', 'customers.import': 'استُورد عملاء', 'customers.merge': 'دُمج عميلان', 'marketers.update': 'عُدّل مسوق', 'invoices.update': 'عُدّلت ملاحظة فاتورة',
   'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'employee_details.insert': 'أُضيفت بيانات موظف', 'employee_details.update': 'عُدّلت بيانات موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف', 'employee.access_given': 'أُعطي عامل دخولًا للبرنامج',
-  'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات', 'past_sales.load': 'حُفظت المبيعات السابقة', 'shop_settings.insert': 'حُفظت إعدادات محل', 'shop_settings.update': 'عُدّلت إعدادات محل', 'company_settings.insert': 'حُفظت إعدادات البرنامج', 'company_settings.update': 'عُدّلت إعدادات البرنامج'
+  'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'customer_payments.method': 'صُحّحت طريقة دفع', 'backup.download': 'نُزّلت نسخة من البيانات', 'past_sales.load': 'حُفظت المبيعات السابقة', 'shop_settings.insert': 'حُفظت إعدادات محل', 'shop_settings.update': 'عُدّلت إعدادات محل', 'company_settings.insert': 'حُفظت إعدادات البرنامج', 'company_settings.update': 'عُدّلت إعدادات البرنامج'
 };
 const LOG_FIELDS = {
   name: 'الاسم', full_name: 'الاسم', code: 'الكود', color_code: 'رقم اللون', color_name: 'اسم اللون', price_lyd: 'سعر البيع', cost_lyd: 'سعر الشراء', active: 'الحالة', category_id: 'التصنيف', shop_ids: 'يُباع في', image_path: 'الصورة', phone: 'الهاتف', area: 'المنطقة', city: 'المدينة',
@@ -51,6 +52,7 @@ function logEntries(rows) {
       : row.event_type === 'customers.import' ? [`جدد: ${after.added}، موجودون: ${after.skipped}، ديون: ${moneyText(toCents(after.owed || 0))}`]
       : row.event_type === 'customers.past_invoices' ? [`الفواتير: ${after.added}، المجموع: ${moneyText(toCents(after.total || 0))}، الباقي: ${moneyText(toCents(after.owed || 0))}`]
       : row.event_type === 'customers.past_invoice_deleted' ? [`${after.number}، المجموع: ${moneyText(toCents(after.total))}`]
+      : row.event_type === 'customer_payments.method' ? [`${after.number}، ${moneyText(toCents(after.amount))}`, `${METHOD_LABELS[before.method]} ← ${METHOD_LABELS[after.method]}${after.closed ? '، بعد إقفال الصندوق' : ''}`]
       : row.event_type === 'customers.merge' ? [`الاسم الذي دُمج: ${after.merged_name}`]
       : row.event_type === 'past_sales.load' ? [`${after.rows} سطر، المجموع: ${moneyText(toCents(after.amount))}`]
       : row.event_type === 'customers.insert' ? [names.get(after.shop_id), after.phone && `الهاتف: ${after.phone}`].filter(Boolean)

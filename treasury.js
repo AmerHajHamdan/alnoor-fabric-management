@@ -1,5 +1,5 @@
 // ---- Shop treasury: cash and bank, apart from the daily drawer (live, management) ----
-const TREASURY_KINDS = { session_close: 'إقفال الصندوق', deposit: 'إيداع', withdrawal: 'سحب', move: 'نقل بين الكاش والبنك', supplier_payment: 'دفعة لمورد', supplier_payment_cancelled: 'إلغاء دفعة مورد', payroll_payment: 'راتب أو سلفة', payroll_payment_cancelled: 'إلغاء راتب أو سلفة', shop_expense: 'مصروف', shop_expense_cancelled: 'إلغاء مصروف', card_fee: 'عمولة البطاقة' };
+const TREASURY_KINDS = { session_close: 'إقفال الصندوق', deposit: 'إيداع', withdrawal: 'سحب', move: 'نقل بين الكاش والبنك', supplier_payment: 'دفعة لمورد', supplier_payment_cancelled: 'إلغاء دفعة مورد', payroll_payment: 'راتب أو سلفة', payroll_payment_cancelled: 'إلغاء راتب أو سلفة', shop_expense: 'مصروف', shop_expense_cancelled: 'إلغاء مصروف', card_fee: 'عمولة البطاقة', payment_method: 'تصحيح طريقة دفع' };
 const TREASURY_ACCOUNTS = { cash: 'الكاش', bank: 'البنك' };
 const TREASURY_MOVES = {
   deposit_cash: ['إيداع في الكاش', null, 'cash'], deposit_bank: ['إيداع في البنك', null, 'bank'],
@@ -15,7 +15,7 @@ Object.assign(SALES_ERRORS, {
 
 // What each choice of the list shows.
 const TREASURY_FILTERS = {
-  all: ['كل الحركات'], session: ['إقفال الصندوق', 'session_close'], card_fee: ['عمولة البطاقة', 'card_fee'], manual: ['إيداع وسحب ونقل', 'deposit', 'withdrawal', 'move'],
+  all: ['كل الحركات'], session: ['إقفال الصندوق', 'session_close', 'payment_method'], card_fee: ['عمولة البطاقة', 'card_fee'], manual: ['إيداع وسحب ونقل', 'deposit', 'withdrawal', 'move'],
   expenses: ['المصاريف', 'shop_expense', 'shop_expense_cancelled'], payroll: ['الرواتب والسلف', 'payroll_payment', 'payroll_payment_cancelled'], suppliers: ['الموردون', 'supplier_payment', 'supplier_payment_cancelled']
 };
 const treasuryPeriod = { period: 'month', from: '', to: '', kinds: 'all', account: 'all' };

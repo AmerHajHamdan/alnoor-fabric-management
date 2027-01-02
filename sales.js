@@ -32,6 +32,8 @@ const SALES_ERRORS = {
   'invalid customer': 'أدخل اسم العميل، وراجع طول الاسم والهاتف.',
   'customers cannot be merged': 'لا يمكن دمج هذين العميلين. تأكد أنهما من محل واحد وغير مؤرشفين، ثم حدّث الشاشة.',
   'phone already used': 'هذا الهاتف مسجل لعميل آخر في المحل. ابحث عنه بالرقم.',
+  'method after closing': 'أُقفل الصندوق الذي سُجّلت فيه الدفعة. التغيير بعد الإقفال للإدارة فقط.',
+  'count too low': 'المعدود عند الإقفال أقل من هذا المبلغ، فلم يُحسب معه. اختر «في مكانه الصحيح».',
   'deposit too low': 'المبلغ أكبر من رصيد العميل الآن. راجع الرصيد ثم حاول مرة أخرى.',
   'expense details required': 'اكتب تفاصيل المصروف.',
   'invalid category': 'هذا التصنيف لم يعد متاحًا.',
@@ -740,21 +742,22 @@ async function drawInvoice(id) {
   const panel = document.getElementById('invoice-detail');
   const current = () => request === salesRequest && panel.isConnected && invoiceState.selectedId === id;
   panel.innerHTML = '<div class="subtle">جارٍ التحميل…</div>';
-  let invoice, mayCollect, lines, session, returnLines, payments, returns;
+  let invoice, mayCollect, lines, session, returnLines, payments, returns, sessions;
   try {
     // Read again when opened, so the amounts are those of this moment.
     [{ rows: [invoice] }, lines, payments, returns] = await Promise.all([
       loadInvoicePage(id),
       fetchAllRows(() => db.from('invoice_lines').select('id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity,unit_price_lyd,list_price_lyd,line_total_lyd').eq('invoice_id', id).order('product_code_snapshot').order('color_code_snapshot').order('id')),
-      fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,received_by,received_at,created_at,amount_lyd,method,discount_lyd,note').eq('invoice_id', id).order('created_at').order('id')),
+      fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,received_by,received_at,created_at,amount_lyd,method,discount_lyd,note,cash_session_id').eq('invoice_id', id).order('created_at').order('id')),
       fetchAllRows(() => db.from('return_requests').select('id,invoice_id,requested_by,approved_by,reason,state,refund_method,value_lyd,refund_lyd,decision_note,created_at,approved_at').eq('invoice_id', id).order('created_at').order('id'))
     ]);
     // Another shop's invoice, chosen before the shop was changed.
     if (!invoice) { if (current()) { invoiceState.selectedId = null; panel.innerHTML = '<div class="subtle">اختر فاتورة لعرض تفاصيلها.</div>'; drawInvoiceList(); } return; }
     Object.assign(invoice, { payments, returns, pendingReturn: returns.find(row => row.state === 'pending') });
     mayCollect = invoice.due > 0 && invoiceState.collectable.has(invoice.shop_id);
-    [session, returnLines] = await Promise.all([
+    [session, sessions, returnLines] = await Promise.all([
       mayCollect ? loadOpenSession(invoice.shop_id) : null,
+      loadPaymentSessions(invoice),
       returns.length ? fetchAllRows(() => db.from('return_lines').select('id,return_id,invoice_line_id,quantity').in('return_id', invoice.returns.map(row => row.id)).order('id')) : []
     ]);
   } catch (error) {
@@ -767,8 +770,9 @@ async function drawInvoice(id) {
   const mayDiscount = invoiceState.discountable.has(invoice.shop_id) && !invoice.returns.some(row => row.state !== 'rejected');
   const deposit = invoiceState.deposits.get(invoice.customer_id) || 0;
   const form = !mayCollect ? '' : blocked ? `<div class="hint">للتحصيل: ${blocked}</div>` : `<div data-form><h3>تحصيل دفعة</h3><div class="field"><label for="collect-amount">مبلغ الدفعة (د.ل)</label><input id="collect-amount" inputmode="decimal" dir="ltr" value="${formatCents(invoice.due)}"></div>${mayDiscount ? '<div class="field"><label for="collect-discount">خصم، مثل عمولة المسوق (د.ل، اختياري)</label><input id="collect-discount" inputmode="decimal" dir="ltr" placeholder="0"></div>' : ''}<div class="field"><label for="collect-method">طريقة الدفع</label><select id="collect-method">${paymentOptions()}${deposit ? `<option value="deposit">من رصيد العميل (${moneyText(deposit)})</option>` : ''}</select></div><div class="hint" id="collect-summary" role="status"></div><button class="primary-btn" id="collect-save">تسجيل الدفعة بتاريخ اليوم</button></div>`;
-  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'sale' ? 'البائع' : invoice.kind === 'past' ? 'نقلها' : 'سجّله'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : `${invoice.kind === 'past' ? '<div class="hint">فاتورة منقولة من أودو. لم تُنقص المخزون ولا تدخل في مبيعات هذا النظام. تحصيل الباقي يدخل الصندوق.</div>' : ''}<div class="profile-actions"><button class="secondary-btn" data-print="">طباعة الإيصال</button>${invoice.kind === 'past' ? (invoiceState.deletable.has(invoice.shop_id) ? '<span data-form><button class="secondary-btn" id="invoice-delete">حذف الفاتورة</button></span>' : '') : '<button class="secondary-btn" id="invoice-ticket">تذكرة القص</button>'}</div><div class="invoice-note"><div class="field"><label for="invoice-note">ملاحظة على الفاتورة</label><input id="invoice-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(invoice.note || '')}"></div><button class="secondary-btn" id="invoice-note-save" disabled>حفظ الملاحظة</button></div>`}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}${line.list_price_lyd ? ` · سعر خاص، الأصلي ${formatCents(toCents(line.list_price_lyd))}` : ''}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${escapeLiveText(payment.note || METHOD_LABELS[payment.method])}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> ${payment.method === 'past' ? '' : `<button class="secondary-btn" data-print="${payment.id}">سند قبض</button>`}</span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
+  panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'sale' ? 'البائع' : invoice.kind === 'past' ? 'نقلها' : 'سجّله'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : `${invoice.kind === 'past' ? '<div class="hint">فاتورة منقولة من أودو. لم تُنقص المخزون ولا تدخل في مبيعات هذا النظام. تحصيل الباقي يدخل الصندوق.</div>' : ''}<div class="profile-actions"><button class="secondary-btn" data-print="">طباعة الإيصال</button>${invoice.kind === 'past' ? (invoiceState.deletable.has(invoice.shop_id) ? '<span data-form><button class="secondary-btn" id="invoice-delete">حذف الفاتورة</button></span>' : '') : '<button class="secondary-btn" id="invoice-ticket">تذكرة القص</button>'}</div><div class="invoice-note"><div class="field"><label for="invoice-note">ملاحظة على الفاتورة</label><input id="invoice-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(invoice.note || '')}"></div><button class="secondary-btn" id="invoice-note-save" disabled>حفظ الملاحظة</button></div>`}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}${line.list_price_lyd ? ` · سعر خاص، الأصلي ${formatCents(toCents(line.list_price_lyd))}` : ''}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${escapeLiveText(payment.note || METHOD_LABELS[payment.method])}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> ${payment.method === 'past' ? '' : `<button class="secondary-btn" data-print="${payment.id}">سند قبض</button>`}${sessions.has(payment.cash_session_id) && PAYMENT_LABELS[payment.method] ? ` <button class="secondary-btn" data-method-of="${payment.id}">تغيير الطريقة</button>` : ''}</span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
   bindReturns(invoice, lines, returnLines);
+  panel.querySelectorAll('[data-method-of]').forEach(button => button.onclick = () => { const payment = payments.find(row => row.id === button.dataset.methodOf); openMethodForm(button, payment, sessions.get(payment.cash_session_id)); });
   bindInvoiceNote(invoice);
   const opened = invoiceState.back?.invoiceId === invoice.id;
   if (opened) {
@@ -818,6 +822,63 @@ async function drawInvoice(id) {
       () => window.renderLiveInvoices(), () => `سُجّلت دفعة ${moneyText(cents)}${less ? ` وخصم ${moneyText(less)}` : ''} على ${invoice.kind === 'opening' ? 'الرصيد السابق' : `الفاتورة ${invoice.invoice_number}`}.`);
   };
   update();
+}
+
+// The drawers whose payments this person may correct: an open one, and a closed one only for who manages the treasury.
+async function loadPaymentSessions(invoice) {
+  const ids = [...new Set(invoice.payments.map(row => row.cash_session_id).filter(Boolean))];
+  if (!ids.length || !invoiceState.collectable.has(invoice.shop_id)) return new Map();
+  const { data, error } = await db.from('cash_sessions').select('id,state,closed_at,difference_lyd,card_difference_lyd').in('id', ids);
+  if (error) throw error;
+  const manages = data.some(row => row.state === 'closed') && await mayInShop(invoice.shop_id, 'treasury.manage');
+  return new Map(data.filter(row => row.state === 'open' || manages).map(row => [row.id, row]));
+}
+
+// Corrects a wrong way of paying. After closing it also asks where the money was counted, because that decides what moves.
+function openMethodForm(button, payment, session) {
+  const item = button.closest('.collection-item');
+  const opened = item.nextElementSibling?.matches('.method-form');
+  document.querySelectorAll('.method-form').forEach(form => form.remove());
+  if (opened) return;
+  const cents = toCents(payment.amount_lyd);
+  const old = payment.method;
+  const closed = session.state === 'closed';
+  const others = Object.entries(PAYMENT_LABELS).filter(([value]) => value !== old);
+  item.insertAdjacentHTML('afterend', `<div class="return-box method-form" data-form><h3>تغيير طريقة الدفع</h3><div class="field"><label for="method-new">الطريقة الصحيحة بدل «${PAYMENT_LABELS[old]}»</label><select id="method-new">${others.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></div>${closed ? '<div class="field"><label for="method-count">عند إقفال الصندوق، كيف حُسب المبلغ؟</label><select id="method-count"></select></div>' : ''}<div class="hint" id="method-note" role="status"></div><button class="primary-btn" id="method-save">حفظ التغيير</button></div>`);
+  const [select, count, note, save] = ['method-new', 'method-count', 'method-note', 'method-save'].map(id => document.getElementById(id));
+  const [cash, card] = [toCents(session.difference_lyd || 0), toCents(session.card_difference_lyd || 0)];
+  const moved = (method, value) => value === method ? cents : old === method ? -cents : 0;
+  const explain = () => {
+    const value = select.value;
+    if (!closed) { note.textContent = `الصندوق مفتوح: يتغير المتوقع في الدرج والبطاقة والحوالة فورًا.`; return; }
+    const transfer = [old, value].includes('bank_transfer');
+    const bank = moved('bank_transfer', value);
+    if (count.value === 'right') {
+      const parts = [moved('cash', value) ? `فرق النقد من ${signedMoney(cash)} إلى ${signedMoney(cash - moved('cash', value))}` : '', moved('card', value) ? `فرق البطاقة من ${signedMoney(card)} إلى ${signedMoney(card - moved('card', value))}` : ''].filter(Boolean);
+      note.textContent = `المعدود لا يتغير. يتصحح ${parts.join('، و')}.${transfer ? ` ${bank > 0 ? 'يزيد' : 'ينقص'} بنك الخزينة ${moneyText(cents)}.` : ' رصيد الخزينة لا يتغير.'}`;
+    } else {
+      const inCash = moved('cash', value);
+      note.textContent = `فرق الصندوق لا يتغير. ${inCash ? `ينتقل ${moneyText(cents)} في الخزينة ${inCash < 0 ? 'من الكاش إلى البنك' : 'من البنك إلى الكاش'}.` : 'المبلغ يبقى في بنك الخزينة.'}${[old, value].includes('card') ? ' وتُحسب عمولة البطاقة من جديد.' : ''}`;
+    }
+  };
+  // Proposes the answer that leaves the smaller difference in that drawer.
+  const suggest = () => {
+    if (closed) {
+      const after = Math.abs(cash - moved('cash', select.value)) + Math.abs(card - moved('card', select.value));
+      count.innerHTML = `<option value="right">في مكانه الصحيح: ${PAYMENT_LABELS[select.value]}</option><option value="wrong">بالغلط مع: ${PAYMENT_LABELS[old]}</option>`;
+      count.value = after < Math.abs(cash) + Math.abs(card) ? 'right' : 'wrong';
+    }
+    explain();
+  };
+  select.onchange = suggest;
+  if (count) count.onchange = explain;
+  save.onclick = () => {
+    const value = select.value;
+    sendSalesForm(save, 'change_payment_method', { p_payment_id: payment.id, p_method: value, p_miscounted: closed && count.value === 'wrong' }, () => window.renderLiveInvoices(),
+      result => `تغيّرت طريقة الدفع من ${PAYMENT_LABELS[old]} إلى ${PAYMENT_LABELS[value]}: ${moneyText(toCents(result.amount))}.${result.parts > 1 ? ` كانت دفعة واحدة على ${result.parts} فواتير، فتغيّرت كلها.` : ''}`);
+  };
+  suggest();
+  select.focus();
 }
 
 // The note, and the paper for whoever cuts the order.

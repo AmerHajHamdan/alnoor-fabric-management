@@ -75,6 +75,7 @@
 !/supabase-043-receipt-design.sql
 !/supabase-044-debt-discount.sql
 !/supabase-045-shop-settings.sql
+!/supabase-046-payment-method.sql
 !/settings.js
 !/statement.js
 !/supabase-test-data.sql
