@@ -3,7 +3,7 @@ const STATEMENT_PERIODS = { all: 'كل الحساب', month: 'هذا الشهر'
 const STATEMENT_FONT = '"IBM Plex Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif';
 const [PAGE_WIDTH, PAGE_HEIGHT, PAGE_SCALE, PAGE_MARGIN] = [1240, 1754, 1.5, 70]; // A4 in units of 150 to the inch.
 const STATEMENT_COLORS = { brand: '#612742', gold: '#c98a3c', ink: '#2f1c25', soft: '#75656c', line: '#e6dbd1', band: '#faf6f1', good: '#2f6b4f' };
-const STATEMENT_METHODS = { cash: 'نقدًا', card: 'بالبطاقة', bank_transfer: 'بحوالة بنكية' };
+const STATEMENT_METHODS = { cash: 'نقدًا', card: 'بالبطاقة', bank_transfer: 'بحوالة بنكية', past: 'سابقة' };
 const tripoliDay = value => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Africa/Tripoli' });
 
 // Everything that changed what the customer owes, oldest first. Money left with the shop counts for the customer from

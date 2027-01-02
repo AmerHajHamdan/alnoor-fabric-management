@@ -69,6 +69,7 @@
 !/supabase-037-faster-lists.sql
 !/supabase-038-supplier-accounts.sql
 !/supabase-039-settings.sql
+!/supabase-040-past-invoices.sql
 !/settings.js
 !/statement.js
 !/supabase-test-data.sql

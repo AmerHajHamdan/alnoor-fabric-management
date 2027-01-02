@@ -1,14 +1,14 @@
 // ---- Change log and a copy of the data (live, management) ----
 const LOG_KINDS = {
   prices: ['الأصناف والأسعار', ['product_categories.insert', 'product_categories.update', 'products.insert', 'products.update', 'product_variants.insert', 'product_variants.update', 'product_costs.update']],
-  customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'customers.merge', 'marketers.update', 'invoices.update']],
+  customers: ['العملاء والمسوقون', ['customers.insert', 'customers.update', 'customers.opening_balance', 'customers.import', 'customers.merge', 'customers.past_invoices', 'marketers.update', 'invoices.update']],
   employees: ['الموظفون والصلاحيات', ['employee_profiles.insert', 'employee_profiles.update', 'employee_details.insert', 'employee_details.update', 'shop_memberships.insert', 'shop_memberships.update', 'employee.code_reset', 'employee.access_given']],
   shops: ['المحلات والإعدادات', ['shops.insert', 'shops.update', 'warehouses.insert', 'warehouses.update', 'company_settings.insert', 'company_settings.update']],
   backup: ['نسخ البيانات', ['backup.download', 'past_sales.load']]
 };
 const LOG_TITLES = {
   'product_categories.insert': 'أُضيف تصنيف', 'product_categories.update': 'عُدّل تصنيف', 'products.insert': 'أُضيف صنف', 'products.update': 'عُدّل صنف', 'product_variants.insert': 'أُضيف لون', 'product_variants.update': 'عُدّل لون', 'product_costs.update': 'تغيّر سعر شراء',
-  'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.import': 'استُورد عملاء', 'customers.merge': 'دُمج عميلان', 'marketers.update': 'عُدّل مسوق', 'invoices.update': 'عُدّلت ملاحظة فاتورة',
+  'customers.insert': 'أضاف موظف عميلًا', 'customers.update': 'عُدّل عميل', 'customers.opening_balance': 'تغيّر رصيد سابق', 'customers.past_invoices': 'نُقلت فواتير قديمة لعميل', 'customers.import': 'استُورد عملاء', 'customers.merge': 'دُمج عميلان', 'marketers.update': 'عُدّل مسوق', 'invoices.update': 'عُدّلت ملاحظة فاتورة',
   'employee_profiles.insert': 'أُضيف موظف', 'employee_profiles.update': 'عُدّل موظف', 'employee_details.insert': 'أُضيفت بيانات موظف', 'employee_details.update': 'عُدّلت بيانات موظف', 'shop_memberships.insert': 'رُبط موظف بمحل', 'shop_memberships.update': 'تغيّرت صلاحيات موظف', 'employee.code_reset': 'غُيّر رمز موظف', 'employee.access_given': 'أُعطي عامل دخولًا للبرنامج',
   'shops.insert': 'أُضيف محل', 'shops.update': 'عُدّل محل', 'warehouses.insert': 'أُضيف مخزن', 'warehouses.update': 'عُدّل مخزن', 'backup.download': 'نُزّلت نسخة من البيانات', 'past_sales.load': 'حُفظت المبيعات السابقة', 'company_settings.insert': 'حُفظت إعدادات البرنامج', 'company_settings.update': 'عُدّلت إعدادات البرنامج'
 };
@@ -49,6 +49,7 @@ function logEntries(rows) {
     const changes = row.event_type.endsWith('.update') || row.event_type === 'customers.opening_balance'
       ? Object.keys(LOG_FIELDS).filter(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)).map(key => `${LOG_FIELDS[key]}: ${logValue(key, before[key])} ← ${logValue(key, after[key])}`)
       : row.event_type === 'customers.import' ? [`جدد: ${after.added}، موجودون: ${after.skipped}، ديون: ${moneyText(toCents(after.owed || 0))}`]
+      : row.event_type === 'customers.past_invoices' ? [`الفواتير: ${after.added}، المجموع: ${moneyText(toCents(after.total || 0))}، الباقي: ${moneyText(toCents(after.owed || 0))}`]
       : row.event_type === 'customers.merge' ? [`الاسم الذي دُمج: ${after.merged_name}`]
       : row.event_type === 'past_sales.load' ? [`${after.rows} سطر، المجموع: ${moneyText(toCents(after.amount))}`]
       : row.event_type === 'customers.insert' ? [names.get(after.shop_id), after.phone && `الهاتف: ${after.phone}`].filter(Boolean)
