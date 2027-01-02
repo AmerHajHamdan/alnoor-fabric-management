@@ -268,3 +268,4 @@ button.open-invoice{width:100%;border-width:1px 0 0;background:none;color:inheri
 @media(max-width:700px){#sale-colors .sale-title{position:sticky;top:var(--top);z-index:2;background:#f7f3ed;padding:8px 0}}
 .receipt-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}.receipt-check input{width:22px;height:22px;flex:none;accent-color:#612742}.receipt-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 12px;margin:6px 0 10px}#receipts-form h3{margin:20px 0 4px}
 @media(min-width:801px){.receipt-side{position:sticky;top:calc(var(--top) + 12px);align-self:start;max-height:calc(100dvh - var(--top) - 24px);overflow:auto}}
+#debt-settle{margin-top:8px}.customer-view-head [data-view-back]{max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

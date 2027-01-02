@@ -20,7 +20,7 @@ function showSaleCustomers(openId = '') {
   const view = document.createElement('dialog');
   view.className = 'keypad customer-view';
   view.setAttribute('aria-label', 'العميل');
-  let debts = null, mayCollect = false, session = saleData.session;
+  let debts = null, mayCollect = false, mayDiscount = false, session = saleData.session;
   const head = (title, back) => `<div class="customer-view-head">${back ? `<button class="sale-plain" data-view-back>${back}</button>` : ''}<h2>${title}</h2><button class="sale-plain" data-view-close>إغلاق</button></div><div class="hint" id="customer-view-message" role="status" hidden></div>`;
   const say = (text = '') => { const box = view.querySelector('#customer-view-message'); if (box) { box.textContent = text; box.hidden = !text; } };
   const show = (html, back) => {
@@ -31,9 +31,9 @@ function showSaleCustomers(openId = '') {
     if (button) button.onclick = back;
   };
   const refreshMoney = async () => {
-    const [owed, collect, open, deposits] = await Promise.all([callSales('customer_debts', { p_shop_id: shop.id }), mayInShop(shop.id, 'invoice.collect'), loadOpenSession(shop.id), loadDeposits([shop.id])]);
+    const [owed, collect, less, open, deposits] = await Promise.all([callSales('customer_debts', { p_shop_id: shop.id }), mayInShop(shop.id, 'invoice.collect'), mayInShop(shop.id, 'sale.discount'), loadOpenSession(shop.id), loadDeposits([shop.id])]);
     debts = new Map(Object.entries(owed).map(([id, amount]) => [id, toCents(amount)]));
-    [mayCollect, session, saleData.deposits] = [collect, open, deposits];
+    [mayCollect, mayDiscount, session, saleData.deposits] = [collect, less, open, deposits];
   };
 
   // Without a search: whoever owes most. With one: whoever matches.
@@ -120,26 +120,40 @@ function showSaleCustomers(openId = '') {
     if (invoice.due > 0) payBox(body.querySelector('#customer-view-pay'), customer, invoice.due, invoice, 1);
   };
 
-  // Pays one invoice, or everything owed from the oldest on.
+  // Pays one invoice, or everything owed from the oldest on. A discount may close what the money does not cover.
   const payBox = (box, customer, due, invoice, count) => {
     if (!mayCollect) return;
     if (!session) { box.innerHTML = `<div class="hint">للتسديد: ${SALES_ERRORS['no open session']}</div>`; return; }
     const deposit = saleData.deposits.get(customer.id) || 0;
-    box.innerHTML = `<div class="return-box"><h3>${invoice ? 'تسديد هذه الفاتورة' : 'تسديد الدين'}</h3><div class="customer-view-fields"><div class="sale-field"><label for="debt-amount">المبلغ (د.ل)</label><input id="debt-amount" inputmode="decimal" dir="ltr" value="${invoice ? formatCents(due) : ''}"></div><div class="sale-field"><label for="debt-method">طريقة الدفع</label><select id="debt-method">${paymentOptions()}${deposit ? `<option value="deposit">من رصيده (${moneyText(deposit)})</option>` : ''}</select></div></div><p class="sale-note" id="debt-note" role="status"></p>${invoice ? '' : `<button class="sale-link" id="debt-all">كامل الدين (${moneyText(due)})</button>`}<button class="sale-main" id="debt-save">تسجيل الدفعة</button></div>`;
+    // Goods already returned were valued at the old total, so that invoice takes no discount.
+    const allowed = mayDiscount && !(invoice && toCents(invoice.returned_lyd));
+    box.innerHTML = `<div class="return-box"><h3>${invoice ? 'تسديد هذه الفاتورة' : 'تسديد الدين'}</h3><div class="customer-view-fields"><div class="sale-field"><label for="debt-amount">المبلغ (د.ل)</label><input id="debt-amount" inputmode="decimal" dir="ltr" value="${invoice ? formatCents(due) : ''}"></div><div class="sale-field"><label for="debt-method">طريقة الدفع</label><select id="debt-method">${paymentOptions()}${deposit ? `<option value="deposit">من رصيده (${moneyText(deposit)})</option>` : ''}</select></div>${allowed ? '<div class="sale-field"><label for="debt-discount">خصم (د.ل، اختياري)</label><input id="debt-discount" inputmode="decimal" dir="ltr" placeholder="0"></div>' : ''}</div>${allowed ? '<button class="sale-plain strong" id="debt-settle" hidden></button>' : ''}<p class="sale-note" id="debt-note" role="status"></p>${invoice ? '' : `<button class="sale-link" id="debt-all">كامل الدين (${moneyText(due)})</button>`}<button class="sale-main" id="debt-save">تسجيل الدفعة</button></div>`;
     const [amount, method, note, save] = ['debt-amount', 'debt-method', 'debt-note', 'debt-save'].map(id => box.querySelector(`#${id}`));
-    let sent = null;
+    const [discount, settle] = ['debt-discount', 'debt-settle'].map(id => box.querySelector(`#${id}`));
+    let sent = null, typed = !invoice;
+    const readDiscount = () => discount ? readCents('debt-discount') : 0;
+    const saveLabel = less => less ? `تسجيل الدفعة مع خصم ${moneyText(less)}` : 'تسجيل الدفعة';
     const update = () => {
       const cents = readCents('debt-amount');
-      const problem = cents === null ? SALES_ERRORS['invalid amount'] : !cents ? 'اكتب المبلغ.' : cents > due ? `المبلغ أكبر من المتبقي (${moneyText(due)}).` : method.value === 'deposit' && cents > deposit ? `المبلغ أكبر من رصيده (${moneyText(deposit)}).` : '';
+      const less = readDiscount();
+      const problem = cents === null || less === null ? SALES_ERRORS['invalid amount'] : !cents ? 'اكتب المبلغ.' : cents + less > due ? `${less ? 'المبلغ مع الخصم' : 'المبلغ'} أكبر من المتبقي (${moneyText(due)}).` : method.value === 'deposit' && cents > deposit ? `المبلغ أكبر من رصيده (${moneyText(deposit)}).` : '';
+      const rest = due - cents - less;
       save.disabled = Boolean(problem);
-      note.textContent = problem || `يبقى عليه ${moneyText(due - cents)}${invoice ? ' من هذه الفاتورة' : ''}.${!invoice && count > 1 ? ' يُسدَّد الأقدم أولًا.' : ''}`;
+      save.textContent = saveLabel(problem ? 0 : less);
+      note.textContent = problem || `${less ? `${method.value === 'deposit' ? 'يؤخذ من رصيده' : 'يستلم المحل'} ${moneyText(cents)} ويُخصم ${moneyText(less)}. ` : ''}${rest ? `يبقى عليه ${moneyText(rest)}${invoice ? ' من هذه الفاتورة' : ''}.` : invoice ? 'تُسدَّد الفاتورة بالكامل.' : 'يُسدَّد الدين بالكامل.'}${!invoice && count > 1 && rest ? ' يُسدَّد الأقدم أولًا.' : ''}`;
+      // Offered only for a small rest, so that a part payment is not turned into a large discount by one tap.
+      if (settle) { settle.hidden = Boolean(problem) || !rest || (rest + less) * 10 > due; settle.textContent = `خصم الباقي ${moneyText(rest + less)} وتسوية ${invoice ? 'الفاتورة' : 'الحساب'}`; }
     };
-    amount.oninput = method.onchange = update;
-    box.querySelector('#debt-all')?.addEventListener('click', () => { amount.value = formatCents(due); update(); });
+    amount.oninput = () => { typed = true; update(); };
+    method.onchange = update;
+    // Until an amount is typed, it stands for the rest of the invoice.
+    if (discount) discount.oninput = () => { const less = readDiscount(); if (!typed && less !== null) amount.value = formatCents(Math.max(0, due - less)); update(); };
+    if (settle) settle.onclick = () => { discount.value = formatCents(due - readCents('debt-amount')); update(); };
+    box.querySelector('#debt-all')?.addEventListener('click', () => { amount.value = formatCents(due); if (discount) discount.value = ''; update(); });
     amount.onfocus = () => amount.select();
     save.onclick = async () => {
       // Without an answer the same request goes again with the same id, so it is never recorded twice.
-      sent ||= { p_amount: readCents('debt-amount') / 100, p_method: method.value, p_request_id: crypto.randomUUID(), ...(invoice ? { p_invoice_id: invoice.id, p_discount: 0 } : { p_customer_id: customer.id }) };
+      sent ||= { p_amount: readCents('debt-amount') / 100, p_method: method.value, p_request_id: crypto.randomUUID(), p_discount: readDiscount() / 100, ...(invoice ? { p_invoice_id: invoice.id } : { p_customer_id: customer.id }) };
       const locked = [...view.querySelectorAll('button,input,select')].filter(field => !field.disabled);
       locked.forEach(field => { field.disabled = true; });
       save.textContent = 'جارٍ الحفظ…';
@@ -149,14 +163,14 @@ function showSaleCustomers(openId = '') {
         result = await callSales(invoice ? 'record_collection' : 'collect_customer_debt', sent);
       } catch (error) {
         if (!save.isConnected) return;
-        if (error.code) { sent = null; locked.forEach(field => { field.disabled = false; }); save.textContent = 'تسجيل الدفعة'; return say(salesErrorText(error)); }
+        if (error.code) { sent = null; locked.forEach(field => { field.disabled = false; }); save.textContent = saveLabel(readDiscount()); return say(salesErrorText(error)); }
         save.disabled = false;
         save.textContent = 'إعادة المحاولة';
         return say('انقطع الاتصال قبل وصول الرد. اضغط «إعادة المحاولة»؛ لن تُسجّل الدفعة مرتين.');
       }
       const cents = toCents(sent.p_amount);
-      const parts = invoice ? [{ payment_id: result, kind: invoice.kind, number: invoice.invoice_number, amount: sent.p_amount }] : result;
-      if (view.isConnected) await showProfile(customer.id, `سُجّلت دفعة ${moneyText(cents)} من ${customer.name}.`, { parts, method: sent.p_method });
+      const parts = invoice ? [{ payment_id: result, kind: invoice.kind, number: invoice.invoice_number, amount: sent.p_amount, discount: sent.p_discount }] : result;
+      if (view.isConnected) await showProfile(customer.id, `سُجّلت دفعة ${moneyText(cents)}${sent.p_discount ? ` وخصم ${moneyText(toCents(sent.p_discount))}` : ''} من ${customer.name}.`, { parts, method: sent.p_method });
     };
     update();
   };
@@ -173,12 +187,14 @@ function showSaleCustomers(openId = '') {
 async function loadDebtReceipt(shop, customer, { parts, method }) {
   const [settings, owed] = await Promise.all([loadReceiptSettings(shop.id), callSales('customer_debts', { p_shop_id: shop.id })]);
   const total = parts.reduce((sum, part) => sum + toCents(part.amount), 0);
+  const less = parts.reduce((sum, part) => sum + toCents(part.discount || 0), 0);
   return { ip: settings.printer_ip, canvas: drawReceipt([
     ...receiptHead(settings, shop.name, 'سند قبض'),
     { text: `التاريخ: ${receiptTime(new Date())}` }, { text: `العميل: ${customer.name}` }, { text: `المستلم: ${window.AlnoorLiveContext.label}` },
     { rule: true },
     { label: `${method === 'deposit' ? 'مدفوع' : 'المقبوض'} ${METHOD_LABELS[method]}`, value: moneyText(total), size: 28, bold: true },
-    ...parts.map(part => ({ label: part.kind === 'opening' ? 'عن رصيد سابق' : `عن الفاتورة ${ltrText(part.number)}`, value: formatCents(toCents(part.amount)) })),
+    ...(less ? [{ label: 'خصم', value: moneyText(less) }] : []),
+    ...parts.map(part => ({ label: part.kind === 'opening' ? 'عن رصيد سابق' : `عن الفاتورة ${ltrText(part.number)}`, value: formatCents(toCents(part.amount) + toCents(part.discount || 0)) })),
     { rule: true },
     { label: 'الباقي على العميل الآن', value: moneyText(toCents(owed[customer.id] || 0)), bold: true },
     ...receiptFoot(settings)

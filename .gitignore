@@ -73,6 +73,7 @@
 !/supabase-041-delete-unused.sql
 !/supabase-042-invoice-delete-permission.sql
 !/supabase-043-receipt-design.sql
+!/supabase-044-debt-discount.sql
 !/settings.js
 !/statement.js
 !/supabase-test-data.sql
