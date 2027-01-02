@@ -49,6 +49,7 @@ const SALE_CART_KEY = 'alnoor-sale-cart-v1';
 const emptySaleCart = shopId => ({ userId: window.AlnoorLiveContext?.userId, shopId, items: [], customerId: '', method: '', split: false, amounts: {}, note: '', pending: null });
 let salesRequest = 0;
 let saleCart = null;
+let saleParked = []; // other open invoices, waiting for their customers
 let saleData = null;
 let saleStep = 'items'; // items, pay or done
 let saleDone = null; // The invoice just saved, until the next one starts.
@@ -153,14 +154,78 @@ document.getElementById('branch').addEventListener('change', () => {
 });
 
 // ---- Point of sale ----
-// Each employee has an own open sale on the device, so one signing out leaves it for their return.
+// Each employee has own open invoices on the device, kept there when the app closes or the employee signs out.
 const saleCartKey = () => `${SALE_CART_KEY}:${window.AlnoorLiveContext.userId}`;
-const saveSaleCart = () => { try { sessionStorage.setItem(saleCartKey(), JSON.stringify(saleCart)); } catch { /* the cart still works without storage */ } };
+const saveSaleCart = () => { try { localStorage.setItem(saleCartKey(), JSON.stringify({ current: saleCart, parked: saleParked })); sessionStorage.removeItem(saleCartKey()); } catch { /* the cart still works without storage */ } };
+function readSaleCarts() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(saleCartKey()));
+    // Before there could be several, one cart was kept for as long as the page was open.
+    return kept || { current: JSON.parse(sessionStorage.getItem(saleCartKey())), parked: [] };
+  } catch { return { current: null, parked: [] }; /* unreadable: start empty */ }
+}
 function restoreSaleCart(shopId) {
-  if (!saleCart) { try { saleCart = JSON.parse(sessionStorage.getItem(saleCartKey()) || sessionStorage.getItem(SALE_CART_KEY)); } catch { /* unreadable: start empty */ } }
-  // Carts kept from before centimetres counted in tenths of a metre.
-  for (const item of saleCart?.items || []) if ('tenths' in item) { item.hundredths = item.tenths * 10; if ('extra' in item) item.extra *= 10; delete item.tenths; }
-  if (!saleCart || saleCart.userId !== window.AlnoorLiveContext.userId || (saleCart.shopId !== shopId && !saleCart.pending)) saleCart = emptySaleCart(shopId);
+  if (!saleCart) {
+    const { current, parked } = readSaleCarts();
+    const mine = cart => cart?.userId === window.AlnoorLiveContext.userId;
+    saleCart = mine(current) ? current : null;
+    saleParked = parked.filter(mine);
+  }
+  if (saleCart && (saleCart.shopId === shopId || saleCart.pending)) return;
+  // Another shop was opened: its own invoice comes forward and this one waits for the return.
+  if (saleCart?.items.length) saleParked.push(saleCart);
+  saleCart = saleParked.find(cart => cart.shopId === shopId) || emptySaleCart(shopId);
+  saleParked = saleParked.filter(cart => cart !== saleCart);
+}
+
+// ---- Several open invoices: one customer waits while another is served ----
+const MOST_OPEN_SALES = 8;
+const parkedHere = () => saleParked.filter(cart => cart.shopId === saleData.shop.id);
+function numberSaleCart() {
+  if (saleCart.no) return;
+  const taken = new Set(parkedHere().map(cart => cart.no));
+  saleCart.no = 1;
+  while (taken.has(saleCart.no)) saleCart.no++;
+}
+// What was stopped, or is no longer allowed since the invoice was opened, leaves it.
+function tidySaleCart() {
+  if (saleCart.pending) return '';
+  const known = saleCart.items.filter(item => saleData.variants.has(item.id));
+  const dropped = known.length < saleCart.items.length;
+  saleCart.items = known;
+  if (!saleData.mayDiscount) { for (const item of saleCart.items) delete item.price; delete saleCart.amounts.discount; }
+  if (!saleData.customers.some(customer => customer.id === saleCart.customerId)) saleCart.customerId = '';
+  dropUnusableDeposit();
+  return dropped ? 'حُذف من الفاتورة صنف موقوف أو لا يُباع في هذا المحل. راجع الإجمالي.' : '';
+}
+// Without a cart a new invoice opens. The one on the screen waits, unless it is empty.
+function switchSaleCart(cart = null) {
+  if (saleCart.pending) return showSalesMessage('أكمل حفظ الفاتورة الحالية أولًا.');
+  if (!cart && parkedHere().length + 1 >= MOST_OPEN_SALES) return showSalesMessage(`أكثر عدد من الفواتير المفتوحة معًا ${MOST_OPEN_SALES}. أكمل واحدة منها أولًا.`);
+  saleParked = saleParked.filter(row => row !== cart);
+  if (saleCart.items.length) { numberSaleCart(); saleParked.push(saleCart); }
+  saleCart = cart || emptySaleCart(saleData.shop.id);
+  saleDone = null;
+  showSalesMessage(tidySaleCart());
+  setSaleStep('items');
+  drawSaleProducts();
+  drawSaleCart();
+}
+function drawSaleTabs() {
+  const box = document.getElementById('sale-tabs');
+  const parked = parkedHere();
+  numberSaleCart();
+  const carts = [...parked, ...(saleDone ? [] : [saleCart])].sort((a, b) => a.no - b.no);
+  const total = cart => cart.items.reduce((sum, item) => sum + (saleData.variants.has(item.id) ? saleLineCents(item) : 0), 0) - (toCents(cart.amounts.discount || 0) || 0);
+  box.hidden = !parked.length && (saleDone || !saleCart.items.length);
+  // With one invoice only a phone needs the row; elsewhere the button stands beside the invoice.
+  box.classList.toggle('single', !parked.length);
+  box.innerHTML = `${parked.length ? carts.map(cart => `<button data-sale-tab="${cart.no}" aria-pressed="${cart === saleCart}"><b>${escapeLiveText(saleData.customers.find(row => row.id === cart.customerId)?.name || `فاتورة ${cart.no}`)}</b><small>${formatCents(total(cart))}</small></button>`).join('') : ''}<button class="sale-tab-new" data-new-sale ${saleDone || saleCart.items.length ? '' : 'disabled'}>+ فاتورة أخرى</button>`;
+  box.querySelectorAll('[data-sale-tab]').forEach(button => button.onclick = () => {
+    const cart = carts.find(row => row.no === Number(button.dataset.saleTab));
+    if (cart !== saleCart) switchSaleCart(cart);
+  });
+  document.querySelectorAll('[data-new-sale]').forEach(button => button.onclick = () => switchSaleCart());
 }
 // A cart line may carry its own price for this sale only.
 const salePrice = item => item.price ?? toCents(saleData.variants.get(item.id).price_lyd);
@@ -196,7 +261,7 @@ window.renderLivePOS = async function (message = '', done = null) {
   }
   // A refused or unanswered sale opens on the payment, where it is sent again.
   saleStep = done ? 'done' : saleCart.pending || message ? 'pay' : 'items';
-  document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><button class="sale-plain sale-customer-open phone-customer"></button><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><div class="category-chips" id="sale-chips" hidden></div><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
+  document.querySelector('.page').innerHTML = `<div class="sale-block" id="sale-session">جارٍ التحميل…</div><div class="hint" id="sales-message" role="status" hidden></div><div class="sale-tabs" id="sale-tabs" role="group" aria-label="الفواتير المفتوحة" hidden></div><div class="sale" id="sale-screen" data-step="${saleStep}"><button class="sale-plain sale-customer-open phone-customer"></button><section class="sale-goods" aria-label="الأصناف"><div id="sale-list" class="sale-goods-list"><div class="category-chips" id="sale-chips" hidden></div><div class="sale-grid" id="sale-products"></div></div><div id="sale-colors" hidden></div></section><section class="sale-side" id="sale-panel" aria-label="الفاتورة"></section><button class="sale-main sale-bar" id="sale-bar" hidden></button></div>`;
   showSalesMessage(message);
   try {
     const [products, variants, stock, customers, session, maySell, mayDiscount, deposits, categories, discountLimit, { data: cut, error: cutError }] = await Promise.all([
@@ -224,14 +289,8 @@ window.renderLivePOS = async function (message = '', done = null) {
     document.getElementById('sale-session').textContent = `تعذر تحميل نقطة البيع. ${salesErrorText(error)}`;
     return;
   }
-  const missing = saleCart.items.filter(item => !saleData.variants.has(item.id));
-  if (missing.length && !saleCart.pending) {
-    saleCart.items = saleCart.items.filter(item => saleData.variants.has(item.id));
-    showSalesMessage('حُذف من الفاتورة صنف موقوف أو لا يُباع في هذا المحل. راجع الإجمالي.');
-  }
-  if (!saleData.mayDiscount && !saleCart.pending) { for (const item of saleCart.items) delete item.price; delete saleCart.amounts.discount; }
-  if (!saleData.customers.some(customer => customer.id === saleCart.customerId) && !saleCart.pending) saleCart.customerId = '';
-  if (!saleCart.pending) dropUnusableDeposit();
+  const dropped = tidySaleCart();
+  if (dropped) showSalesMessage(dropped);
   const block = document.getElementById('sale-session');
   block.hidden = !saleBlockReason();
   block.textContent = saleBlockReason();
@@ -438,6 +497,7 @@ function drawSaleCart() {
     document.getElementById('sale-print').onclick = event => window.printReceipt(event.currentTarget, saleDone.id);
     document.getElementById('sale-ticket').onclick = event => printCutTicket(event.currentTarget, saleDone.id);
     document.getElementById('sale-next').onclick = () => { saleDone = null; showSalesMessage(); setSaleStep('items'); drawSaleCart(); };
+    drawSaleTabs();
     return;
   }
   const amount = (key, label) => `<div class="sale-field"><label for="sale-amount-${key}">${label}</label><input id="sale-amount-${key}" data-amount="${key}" inputmode="decimal" dir="ltr" placeholder="0" value="${escapeLiveText(saleCart.amounts[key] || '')}"></div>`;
@@ -455,7 +515,7 @@ function drawSaleCart() {
   // Drawing again keeps the place in the lists; a new line is brought into view.
   const lines = panel.querySelectorAll('.sale-line').length;
   const places = [...panel.querySelectorAll('.sale-scroll')].map(list => list.scrollTop);
-  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? '<button class="sale-link" id="sale-clear">مسح الكل</button>' : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div class="sale-scroll">${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end"><div class="sale-corner"><button class="sale-plain sale-customer-open"></button>${saleData.mayDiscount && saleCart.items.length ? `<button class="sale-plain" data-discount>${discount ? `خصم <b>${formatCents(discount)}</b>` : 'خصم'}</button>` : ''}</div><button class="sale-main sale-go" id="sale-go"><span>الدفع</span><span><b class="sale-total"></b> <small>د.ل</small></span></button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-scroll"><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><div class="sale-links"><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع'}</button></div><div class="sale-field"><label for="sale-note">ملاحظة على الفاتورة (اختياري)</label><input id="sale-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(saleCart.note || '')}"></div></div><div class="sale-end">${discountRow}${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save"></button></div></div></div>`;
+  panel.innerHTML = `<div data-form><div class="sale-cart"><div class="sale-title apart"><h2>الفاتورة${salesShops().length > 1 ? ` · ${escapeLiveText(receiptShopName(saleData.shop.name))}` : ''}</h2>${saleCart.items.length ? `<button class="sale-link" id="sale-clear">مسح الكل</button>${parkedHere().length ? '' : '<button class="sale-plain desk-new" data-new-sale aria-label="فاتورة أخرى">+ فاتورة</button>'}` : ''}<button class="sale-plain phone-back" data-back>إضافة صنف</button></div><div class="sale-scroll">${items || '<div class="sale-empty">الفاتورة فارغة. اختر صنفًا للبدء.</div>'}</div><div class="sale-end"><div class="sale-corner"><button class="sale-plain sale-customer-open"></button>${saleData.mayDiscount && saleCart.items.length ? `<button class="sale-plain" data-discount>${discount ? `خصم <b>${formatCents(discount)}</b>` : 'خصم'}</button>` : ''}</div><button class="sale-main sale-go" id="sale-go"><span>الدفع</span><span><b class="sale-total"></b> <small>د.ل</small></span></button></div></div><div class="sale-pay"><div class="sale-title apart desk-back"><h2>كيف دفع الزبون؟</h2><button class="sale-plain" data-back>رجوع</button></div><div class="sale-scroll"><div id="sale-customer" class="sale-field"></div>${saleDeposit() ? `<div class="sale-note" id="sale-deposit">للعميل رصيد عندنا: <b>${moneyText(saleDeposit())}</b></div>` : ''}<div class="sale-methods">${Object.entries(SALE_METHODS).filter(([key]) => key !== 'deposit' || saleDeposit()).map(([key, label]) => saleCart.split ? amount(key, label) : `<button data-method="${key}" aria-pressed="${saleCart.method === key}">${label}</button>`).join('')}</div><div class="sale-links"><button class="sale-link" id="sale-split">${saleCart.split ? 'دفع بطريقة واحدة' : 'تقسيم الدفع'}</button></div><div class="sale-field"><label for="sale-note">ملاحظة على الفاتورة (اختياري)</label><input id="sale-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(saleCart.note || '')}"></div></div><div class="sale-end">${discountRow}${total}<div class="sale-hint" id="sale-balance" role="status"></div><button class="sale-main" id="sale-save"></button></div></div></div>`;
   const change = values => { Object.assign(saleCart, values); drawSaleCart(); };
   panel.querySelectorAll('[data-back]').forEach(button => button.onclick = () => setSaleStep('items'));
   panel.querySelectorAll('[data-method]').forEach(button => button.onclick = () => {
@@ -473,6 +533,7 @@ function drawSaleCart() {
   document.getElementById('sale-clear')?.addEventListener('click', () => { saleCart = emptySaleCart(saleData.shop.id); showSalesMessage(); setSaleStep('items'); drawSaleCart(); });
   drawSaleCustomer();
   drawSaleCustomerButton();
+  drawSaleTabs();
   bar.innerHTML = `<span>الفاتورة والدفع${saleCart.items.length ? ` · ${saleCountText(saleCart.items.length)}` : ''}</span><span class="sale-total"></span>`;
   document.getElementById('sale-go').onclick = bar.onclick = () => { setSaleStep('pay'); updateSaleBalance(); };
   document.getElementById('sale-note').oninput = event => { saleCart.note = event.target.value; saveSaleCart(); };
