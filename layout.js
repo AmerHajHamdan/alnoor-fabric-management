@@ -1,8 +1,8 @@
 // ---- Screens: one list, opened from the screen of icons ----
 // Only what the employee can use is listed. This is for clarity; the database still decides every action.
 const MENU_ROLES = {
-  shop_manager: code => !['treasury.manage', 'profit.view', 'users.manage'].includes(code),
-  assistant_manager: code => !['payroll.view', 'payroll.edit', 'treasury.view', 'treasury.manage', 'profit.view', 'users.manage'].includes(code),
+  shop_manager: code => !['treasury.manage', 'profit.view', 'users.manage', 'invoice.delete'].includes(code),
+  assistant_manager: code => !['payroll.view', 'payroll.edit', 'treasury.view', 'treasury.manage', 'profit.view', 'users.manage', 'invoice.delete'].includes(code),
   accountant: code => ['supplier.manage', 'expense.manage', 'reports.view'].includes(code),
   cashier: code => ['pos.sell', 'sale.discount', 'invoice.collect', 'cash.open', 'cash.close', 'expense.create', 'return.request'].includes(code)
 };

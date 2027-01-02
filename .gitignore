@@ -71,6 +71,7 @@
 !/supabase-039-settings.sql
 !/supabase-040-past-invoices.sql
 !/supabase-041-delete-unused.sql
+!/supabase-042-invoice-delete-permission.sql
 !/settings.js
 !/statement.js
 !/supabase-test-data.sql
