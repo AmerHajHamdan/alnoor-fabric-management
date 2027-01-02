@@ -254,6 +254,7 @@ function saleBlockReason() {
 const salePicture = product => saleData.products.some(row => row.image_path) ? productPicture(product) : '';
 
 function setSaleStep(step) {
+  if (step === document.getElementById('sale-screen').dataset.step) { saleStep = step; return; }
   saleStep = step;
   document.getElementById('sale-screen').dataset.step = step;
   window.scrollTo(0, 0);
@@ -312,9 +313,19 @@ function showSaleColors(product) {
   document.getElementById('sale-colors-back').onclick = back;
   document.getElementById('sale-others')?.addEventListener('click', () => showOtherStock(product, product.colors));
   document.getElementById('sale-colors-back').focus();
-  box.querySelectorAll('[data-color]').forEach(button => button.onclick = () => {
-    addSaleItem(saleData.variants.get(button.dataset.color));
-    back();
+  // The item stays open, for another of its colours, until another item is wanted.
+  box.querySelectorAll('[data-color]').forEach(button => button.onclick = () => addSaleItem(saleData.variants.get(button.dataset.color)));
+  markSaleColors();
+}
+
+// What is already on the invoice shows on its colour.
+function markSaleColors() {
+  document.querySelectorAll('#sale-colors [data-color]').forEach(button => {
+    const item = saleCart.items.find(row => row.id === button.dataset.color);
+    const unit = saleData.variants.get(button.dataset.color).unit;
+    button.classList.toggle('chosen', Boolean(item));
+    button.querySelector('.chosen-note')?.remove();
+    if (item) button.insertAdjacentHTML('beforeend', `<em class="chosen-note">في الفاتورة ${formatQuantity(item.hundredths, unit)}</em>`);
   });
 }
 
@@ -417,6 +428,7 @@ function dropUnusableDeposit() {
 const saleCountText = count => count === 1 ? 'صنف واحد' : count === 2 ? 'صنفان' : `${count} ${count > 10 ? 'صنفًا' : 'أصناف'}`;
 
 function drawSaleCart() {
+  markSaleColors();
   const panel = document.getElementById('sale-panel');
   const bar = document.getElementById('sale-bar');
   if (saleDone) {
