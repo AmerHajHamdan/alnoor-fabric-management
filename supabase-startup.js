@@ -182,7 +182,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=60'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=61'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -460,8 +460,20 @@ async function drawCustomerHistory(customer, due) {
   }
   if (!list.isConnected) return;
   list.className = '';
-  list.innerHTML = history.invoices.map(invoice => `<div class="collection-item"><span>${escapeLiveText(invoiceName(invoice))}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></div>`).join('') || '<div class="subtle">لا توجد فواتير بعد.</div>';
+  list.innerHTML = history.invoices.map(invoice => `<button type="button" class="collection-item open-invoice" data-open-invoice="${invoice.id}"><span>${escapeLiveText(invoiceName(invoice))}<small>${escapeLiveText(invoice.sale_date)} · ${invoice.status}</small></span><b>${formatCents(invoice.total)} د.ل</b></button>`).join('') || '<div class="subtle">لا توجد فواتير بعد.</div>';
+  list.querySelectorAll('[data-open-invoice]').forEach(button => button.onclick = () => {
+    Object.assign(invoiceState, { selectedId: button.dataset.openInvoice, filter: 'all', back: { invoiceId: button.dataset.openInvoice, customerId: customer.id } });
+    openNavPage('الفواتير');
+    showDetail(true);
+  });
   drawCustomerDeposit(customer, due, history.entries);
+  // Back from an invoice: the list stands where it was left.
+  const last = invoiceState.back?.returning && invoiceState.back.customerId === customer.id ? invoiceState.back : null;
+  if (last) {
+    invoiceState.back = null;
+    if (last.deleted) list.insertAdjacentHTML('afterbegin', `<div class="hint" role="status">${escapeLiveText(last.deleted)}</div>`);
+    (list.querySelector(`[data-open-invoice="${last.invoiceId}"]`) || list.firstElementChild).scrollIntoView({ block: 'center' });
+  }
   if (!isManagement()) return;
   list.parentElement.insertAdjacentHTML('afterend', `<details><summary>الدين السابق قبل هذا النظام</summary><div class="field"><label for="opening-amount">المبلغ الذي كان على العميل (د.ل)</label><input id="opening-amount" inputmode="decimal" dir="ltr" value="${formatCents(toCents(history.invoices.find(invoice => invoice.kind === 'opening')?.subtotal_lyd || 0))}"></div><button class="secondary-btn" id="opening-save">حفظ الدين السابق</button></details>`);
   document.getElementById('opening-save')?.addEventListener('click', async event => {

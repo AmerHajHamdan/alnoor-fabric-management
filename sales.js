@@ -718,6 +718,14 @@ function drawInvoiceList() {
   list.querySelectorAll('[data-invoice]').forEach(button => button.onclick = () => drawInvoice(button.dataset.invoice));
 }
 
+// Back to the file of the customer the invoice was opened from.
+function backToCustomer(deleted = '') {
+  Object.assign(invoiceState, { selectedId: null, back: { ...invoiceState.back, returning: true, deleted } });
+  liveCustomerState.selectedId = invoiceState.back.customerId;
+  openNavPage('العملاء');
+  showDetail(true);
+}
+
 async function drawInvoice(id) {
   const request = salesRequest;
   invoiceState.selectedId = id;
@@ -756,10 +764,16 @@ async function drawInvoice(id) {
   panel.innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(invoiceName(invoice))}</h2><span class="subtle">${escapeLiveText(invoice.customer)} · ${timeText(invoice.created_at)} · ${invoice.kind === 'sale' ? 'البائع' : invoice.kind === 'past' ? 'نقلها' : 'سجّله'}: ${escapeLiveText(staffName(invoiceState.staff, invoice.created_by))}</span></div><span class="status ${invoice.due > 0 ? 'due' : ''}">${invoiceStatus(invoice)}</span></div>${invoice.kind === 'opening' ? '<div class="hint">دين من قبل هذا النظام. تحصيله يدخل الصندوق، ولا يؤثر على المخزون.</div>' : `${invoice.kind === 'past' ? '<div class="hint">فاتورة منقولة من أودو. لم تُنقص المخزون ولا تدخل في مبيعات هذا النظام. تحصيل الباقي يدخل الصندوق.</div>' : ''}<div class="profile-actions"><button class="secondary-btn" data-print="">طباعة الإيصال</button>${invoice.kind === 'past' ? (isManagement() ? '<span data-form><button class="secondary-btn" id="invoice-delete">حذف الفاتورة</button></span>' : '') : '<button class="secondary-btn" id="invoice-ticket">تذكرة القص</button>'}</div><div class="invoice-note"><div class="field"><label for="invoice-note">ملاحظة على الفاتورة</label><input id="invoice-note" maxlength="200" autocomplete="off" placeholder="مثل: من سيستلم الطلبية" value="${escapeLiveText(invoice.note || '')}"></div><button class="secondary-btn" id="invoice-note-save" disabled>حفظ الملاحظة</button></div>`}<div class="invoice-summary">${tile('الإجمالي', invoice.total)}${invoice.returned ? tile('المرتجع', invoice.returned) : ''}${tile('المقبوض', invoice.paid)}${tile('المتبقي', invoice.due)}</div><div class="invoice-lines">${lines.map(line => `<div class="invoice-line"><span>${lineLabel(line)}<small>${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}${line.list_price_lyd ? ` · سعر خاص، الأصلي ${formatCents(toCents(line.list_price_lyd))}` : ''}</small></span><b>${moneyText(toCents(line.line_total_lyd))}</b></div>`).join('')}${toCents(invoice.discount_lyd) ? `<div class="invoice-line"><span>خصم</span><b>− ${moneyText(toCents(invoice.discount_lyd))}</b></div>` : ''}</div>${form}${returnSection(invoice, lines, returnLines)}<div class="collection-log"><h3>الدفعات</h3>${invoice.payments.map(payment => `<div class="collection-item"><span>${escapeLiveText(payment.note || METHOD_LABELS[payment.method])}${toCents(payment.discount_lyd) ? ` · ومعها خصم ${moneyText(toCents(payment.discount_lyd))}` : ''}<small>${timeText(payment.created_at)} · ${escapeLiveText(staffName(invoiceState.staff, payment.received_by))}</small></span><span><b>${moneyText(toCents(payment.amount_lyd))}</b> ${payment.method === 'past' ? '' : `<button class="secondary-btn" data-print="${payment.id}">سند قبض</button>`}</span></div>`).join('') || '<div class="subtle">لم تُسجّل دفعات.</div>'}</div>`;
   bindReturns(invoice, lines, returnLines);
   bindInvoiceNote(invoice);
+  const opened = invoiceState.back?.invoiceId === invoice.id;
+  if (opened) {
+    panel.insertAdjacentHTML('afterbegin', '<button class="secondary-btn" id="invoice-back">رجوع إلى ملف العميل</button>');
+    document.getElementById('invoice-back').onclick = () => backToCustomer();
+  }
   const removal = document.getElementById('invoice-delete');
   if (removal) removal.onclick = () => {
     if (!removal.dataset.sure) { removal.dataset.sure = '1'; removal.textContent = 'اضغط مرة أخرى للحذف'; return showSalesMessage(invoice.due > 0 ? `سينقص دين العميل ${moneyText(invoice.due)}. المخزون والصندوق والمبيعات لا تتغير.` : 'الفاتورة مدفوعة، فلن يتغير دين العميل ولا المخزون ولا الصندوق.'); }
-    sendSalesForm(removal, 'delete_past_invoice', { p_invoice_id: invoice.id }, () => { invoiceState.selectedId = null; return window.renderLiveInvoices(); }, () => `حُذفت الفاتورة ${invoice.invoice_number}.`);
+    const gone = `حُذفت الفاتورة ${invoice.invoice_number}.`;
+    sendSalesForm(removal, 'delete_past_invoice', { p_invoice_id: invoice.id }, () => { if (opened) return backToCustomer(gone); invoiceState.selectedId = null; return window.renderLiveInvoices(); }, () => gone);
   };
   panel.querySelectorAll('[data-print]').forEach(button => button.onclick = () => window.printReceipt(button, invoice.id, button.dataset.print));
   const save = document.getElementById('collect-save');
