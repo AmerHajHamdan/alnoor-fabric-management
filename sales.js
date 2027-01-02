@@ -828,7 +828,7 @@ async function drawInvoice(id) {
 async function loadPaymentSessions(invoice) {
   const ids = [...new Set(invoice.payments.map(row => row.cash_session_id).filter(Boolean))];
   if (!ids.length || !invoiceState.collectable.has(invoice.shop_id)) return new Map();
-  const { data, error } = await db.from('cash_sessions').select('id,state,closed_at,difference_lyd,card_difference_lyd').in('id', ids);
+  const { data, error } = await db.from('cash_sessions').select('id,state,difference_lyd,card_difference_lyd,counted_cash_lyd,counted_card_lyd').in('id', ids);
   if (error) throw error;
   const manages = data.some(row => row.state === 'closed') && await mayInShop(invoice.shop_id, 'treasury.manage');
   return new Map(data.filter(row => row.state === 'open' || manages).map(row => [row.id, row]));
@@ -861,12 +861,15 @@ function openMethodForm(button, payment, session) {
       note.textContent = `فرق الصندوق لا يتغير. ${inCash ? `ينتقل ${moneyText(cents)} في الخزينة ${inCash < 0 ? 'من الكاش إلى البنك' : 'من البنك إلى الكاش'}.` : 'المبلغ يبقى في بنك الخزينة.'}${[old, value].includes('card') ? ' وتُحسب عمولة البطاقة من جديد.' : ''}`;
     }
   };
-  // Proposes the answer that leaves the smaller difference in that drawer.
+  // Proposes the answer that leaves the smaller difference in that drawer; what was not counted cannot have been counted wrongly.
   const suggest = () => {
     if (closed) {
       const after = Math.abs(cash - moved('cash', select.value)) + Math.abs(card - moved('card', select.value));
       count.innerHTML = `<option value="right">في مكانه الصحيح: ${PAYMENT_LABELS[select.value]}</option><option value="wrong">بالغلط مع: ${PAYMENT_LABELS[old]}</option>`;
-      count.value = after < Math.abs(cash) + Math.abs(card) ? 'right' : 'wrong';
+      const counted = { cash: session.counted_cash_lyd, card: session.counted_card_lyd }[old];
+      const missing = counted !== undefined && toCents(counted || 0) < cents;
+      count.lastElementChild.disabled = missing;
+      count.value = missing || after < Math.abs(cash) + Math.abs(card) ? 'right' : 'wrong';
     }
     explain();
   };
