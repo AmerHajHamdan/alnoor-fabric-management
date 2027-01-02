@@ -1,6 +1,7 @@
 // ---- Suppliers: one running account for each, for all shops together (live) ----
 // A bill adds to what we owe; a payment, a return or a discount takes from it, whatever the bill.
 Object.assign(SALES_ERRORS, {
+  'supplier has records': 'لهذا المورد حركات مسجلة، فلا يُحذف حتى لا تضيع السجلات. استخدم «أرشفة» ليختفي من القوائم ويبقى حسابه.',
   'supplier is archived': 'هذا المورد مؤرشف. أعد تفعيله أولًا.',
   'supplier name used': 'يوجد مورد بهذا الاسم.',
   'invalid supplier': 'تحقق من بيانات المورد.',
@@ -118,9 +119,14 @@ function drawSupplier(row) {
   const standing = (currency, name) => `<div class="cash-tile"><small>${row.balance[currency] < 0 ? `لنا عنده ${name}` : `علينا له ${name}`}</small><b>${supplierMoney(Math.abs(row.balance[currency]), currency)}</b></div>`;
   const button = (view, label, primary) => `<button class="${primary ? 'primary' : 'secondary'}-btn" data-supplier-view="${view}">${label}</button>`;
   if (supplierPeriod.period !== 'custom') [supplierPeriod.from, supplierPeriod.to] = reportPeriod(supplierPeriod.period, today);
-  document.getElementById('supplier-panel').innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(row.name)}</h2><span class="subtle">${escapeLiveText([row.phone, row.city].filter(Boolean).join(' · '))}</span></div>${active ? '' : '<span class="status">مؤرشف</span>'}</div>${row.notes ? `<div class="subtle">${escapeLiveText(row.notes)}</div>` : ''}<div class="cash-totals two">${standing('LYD', 'بالدينار')}${standing('USD', 'بالدولار')}</div><div class="profile-actions supplier-actions">${paying.size ? button('payment', 'تسجيل دفعة', true) : ''}${managing.size && active ? button('bill', 'فاتورة جديدة', !paying.size) + button('return', 'مرتجع أو خصم') : ''}${isManagement() && active ? button('opening', 'رصيد سابق') : ''}${managing.size ? button('edit', 'تعديل البيانات') : ''}${managing.size ? `<span data-form><button class="secondary-btn" id="supplier-archive">${active ? 'أرشفة' : 'إعادة التفعيل'}</button></span>` : ''}</div><h2 style="margin-top:22px">كشف الحساب</h2>${periodFields('supplier', supplierPeriod)}<div id="supplier-statement"></div>`;
+  document.getElementById('supplier-panel').innerHTML = `<div class="panel-head"><div><h2>${escapeLiveText(row.name)}</h2><span class="subtle">${escapeLiveText([row.phone, row.city].filter(Boolean).join(' · '))}</span></div>${active ? '' : '<span class="status">مؤرشف</span>'}</div>${row.notes ? `<div class="subtle">${escapeLiveText(row.notes)}</div>` : ''}<div class="cash-totals two">${standing('LYD', 'بالدينار')}${standing('USD', 'بالدولار')}</div><div class="profile-actions supplier-actions">${paying.size ? button('payment', 'تسجيل دفعة', true) : ''}${managing.size && active ? button('bill', 'فاتورة جديدة', !paying.size) + button('return', 'مرتجع أو خصم') : ''}${isManagement() && active ? button('opening', 'رصيد سابق') : ''}${managing.size ? button('edit', 'تعديل البيانات') : ''}${managing.size ? `<span data-form><button class="secondary-btn" id="supplier-archive">${active ? 'أرشفة' : 'إعادة التفعيل'}</button></span>` : ''}${isManagement() ? '<span data-form><button class="secondary-btn" id="supplier-delete">حذف</button></span>' : ''}</div><h2 style="margin-top:22px">كشف الحساب</h2>${periodFields('supplier', supplierPeriod)}<div id="supplier-statement"></div>`;
   document.querySelectorAll('[data-supplier-view]').forEach(item => item.onclick = () => openSupplierView(item.dataset.supplierView));
   const archive = document.getElementById('supplier-archive');
+  const removal = document.getElementById('supplier-delete');
+  if (removal) removal.onclick = () => {
+    if (!removal.dataset.sure) { removal.dataset.sure = '1'; removal.textContent = 'اضغط مرة أخرى للحذف'; return; }
+    sendSalesForm(removal, 'delete_supplier', { p_supplier_id: row.id }, supplierReload('all'), () => `حُذف المورد ${row.name}.`);
+  };
   if (archive) archive.onclick = () => sendSalesForm(archive, 'save_supplier', { p_id: row.id, p_company_id: window.AlnoorLiveContext.companyId, p_name: row.name, p_phone: row.phone, p_city: row.city, p_notes: row.notes, p_archived: active }, supplierReload('all'), () => active ? 'أُرشف المورد. حسابه محفوظ.' : 'أُعيد تفعيل المورد.');
   bindPeriod('supplier', supplierPeriod, today, () => drawSupplier(row));
 

@@ -182,7 +182,7 @@ async function startApp(user) {
   if (!appStarted) {
     appStarted = true;
     const app = document.createElement('script');
-    app.src = 'app.js?v=59'; // Same number as in index.html; raise both on every publish.
+    app.src = 'app.js?v=60'; // Same number as in index.html; raise both on every publish.
     app.onload = () => window.openFirstPage();
     drawMenu();
     document.body.append(app);
@@ -436,12 +436,13 @@ function drawLiveCustomerProfile(customerId) {
   document.getElementById('live-customer-profile').innerHTML = `<div class="profile-details">${detail('المحل', shop?.name || '—')}${detail('الهاتف', customer.phone || '—')}${detail('المدينة / المنطقة', customer.area || '—')}${customer.tags ? detail('التاغ', customer.tags) : ''}${detail('المسوق', marketerText)}${detail('شروط الدفع', termDays ? `${termDays} يوم` : 'الدفع عند البيع')}${detail('الحالة', customer.archived_at ? 'مؤرشف' : 'نشط')}${detail('عدد الفواتير المسجلة', totals.invoices)}${detail('إجمالي الفواتير', `${formatCents(totals.total)} د.ل`)}${detail('إجمالي المقبوض', `${formatCents(totals.paid)} د.ل`)}${detail('المستحق عليه', `${formatCents(totals.due)} د.ل`)}${toCents(customer.previous_purchases_lyd || 0) ? detail('مشترياته قبل النظام', `${formatCents(toCents(customer.previous_purchases_lyd))} د.ل`) : ''}</div><div class="subtle">ملاحظات: ${escapeLiveText(customer.notes || 'لا توجد ملاحظات')}</div><div class="customer-history" id="deposit-section"></div><div class="customer-history"><h3>الفواتير</h3><div id="customer-invoices" class="subtle">جارٍ التحميل…</div></div>`;
   const canManage = liveCustomerState.writableShops.has(customer.shop_id);
   if (isManagement() && !customer.archived_at) drawCustomerMerge(customer);
-  document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="primary-btn" id="live-customer-edit">تعديل العميل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>` : liveCustomerState.editableShops.has(customer.shop_id) && !customer.archived_at ? '<button class="primary-btn" id="live-customer-edit">تعديل العميل</button>' : '<span class="subtle">عرض فقط</span>';
+  document.getElementById('live-profile-actions').innerHTML = canManage ? `<button class="primary-btn" id="live-customer-edit">تعديل العميل</button><button class="secondary-btn" id="live-customer-archive">${customer.archived_at ? 'إلغاء الأرشفة' : 'أرشفة'}</button>${isManagement() ? '<button class="secondary-btn" id="live-customer-delete">حذف</button>' : ''}` : liveCustomerState.editableShops.has(customer.shop_id) && !customer.archived_at ? '<button class="primary-btn" id="live-customer-edit">تعديل العميل</button>' : '<span class="subtle">عرض فقط</span>';
   document.getElementById('live-customer-edit')?.addEventListener('click', () => showLiveCustomerForm(customer));
   document.getElementById('live-profile-actions').insertAdjacentHTML('afterbegin', '<button class="secondary-btn" id="live-customer-statement">كشف حساب</button>');
   document.getElementById('live-customer-statement').onclick = () => openStatement(customer, window.AlnoorDemo.shops.find(item => item.id === customer.shop_id));
   if (canManage) {
     document.getElementById('live-customer-archive').onclick = () => toggleLiveCustomerArchive(customer);
+    document.getElementById('live-customer-delete')?.addEventListener('click', event => deleteLiveCustomer(customer, event.currentTarget));
   }
   drawLiveCustomerList();
   drawCustomerHistory(customer, totals.due);
@@ -626,6 +627,24 @@ async function saveLiveCustomer(customer, values, button) {
   liveCustomerState.rows = [...liveCustomerState.rows.filter(row => row.id !== data.id), data].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   liveCustomerState.filter = data.archived_at ? 'archived' : 'active';
   drawLiveCustomerProfile(data.id);
+}
+
+// Only a name that nothing was recorded on; the database refuses any other.
+async function deleteLiveCustomer(customer, button) {
+  if (!button.dataset.sure) { button.dataset.sure = '1'; button.textContent = 'اضغط مرة أخرى للحذف'; return; }
+  const request = liveCustomerRequest;
+  button.disabled = true;
+  try {
+    await callSales('delete_customer', { p_customer_id: customer.id });
+  } catch (error) {
+    if (request !== liveCustomerRequest || !button.isConnected) return;
+    button.disabled = false;
+    return showLiveMessage(salesErrorText(error));
+  }
+  if (request !== liveCustomerRequest) return;
+  liveCustomerState.selectedId = null;
+  await window.renderLiveCustomers();
+  showLiveMessage(`حُذف العميل ${customer.name}.`);
 }
 
 function toggleLiveCustomerArchive(customer) {

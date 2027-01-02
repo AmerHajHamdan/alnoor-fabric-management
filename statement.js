@@ -16,7 +16,7 @@ async function loadStatement(customer) {
   const groups = Array.from({ length: Math.ceil(invoices.length / 100) }, (_, group) => invoices.slice(group * 100, group * 100 + 100).map(row => row.id));
   const inGroups = async load => (await Promise.all(groups.map(load))).flat();
   const [payments, returns] = await Promise.all([
-    inGroups(ids => fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd,discount_lyd,method,received_at,created_at').in('invoice_id', ids).order('id'))),
+    inGroups(ids => fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,amount_lyd,discount_lyd,method,note,received_at,created_at').in('invoice_id', ids).order('id'))),
     inGroups(ids => fetchAllRows(() => db.from('return_requests').select('id,invoice_id,value_lyd,refund_lyd,refund_method,approved_at').in('invoice_id', ids).eq('state', 'completed').order('id')))
   ]);
   const nameOf = new Map(invoices.map(row => [row.id, row.kind === 'opening' ? '' : row.invoice_number]));
@@ -33,8 +33,8 @@ async function loadStatement(customer) {
   for (const row of payments) {
     for (const [kind, cents] of [['paid', row.method === 'deposit' ? 0 : toCents(row.amount_lyd)], ['less', toCents(row.discount_lyd)]]) {
       if (!cents) continue;
-      const key = [kind, row.created_at, row.method].join();
-      const line = paid.get(key) || { at: row.created_at, day: row.received_at, kind, method: row.method, cents: 0, names: new Set() };
+      const key = [kind, row.created_at, row.method, row.note].join();
+      const line = paid.get(key) || { at: row.created_at, day: row.received_at, kind, method: row.method, note: row.note, cents: 0, names: new Set() };
       line.cents -= cents;
       if (nameOf.get(row.invoice_id)) line.names.add(nameOf.get(row.invoice_id));
       paid.set(key, line);
@@ -42,7 +42,7 @@ async function loadStatement(customer) {
   }
   for (const line of paid.values()) {
     const about = line.names.size === 1 ? ` عن ${ltrText([...line.names][0])}` : '';
-    entries.push({ ...line, label: line.kind === 'paid' ? `دفعة ${STATEMENT_METHODS[line.method]}${about}` : `خصم${about}` });
+    entries.push({ ...line, label: line.kind === 'paid' ? `${line.note || `دفعة ${STATEMENT_METHODS[line.method]}`}${about}` : `خصم${about}` });
   }
   for (const row of returns) {
     const about = nameOf.get(row.invoice_id) ? ` من ${ltrText(nameOf.get(row.invoice_id))}` : '';
@@ -206,7 +206,7 @@ async function drawStatement({ customer, shop, receipt, statement, items, period
   lines.forEach((entry, index) => row({
     day: entry.day, label: entry.label, balance: statementBalance(entry.balance), shade: index % 2,
     [entry.cents > 0 ? 'more' : 'less']: formatCents(Math.abs(entry.cents)),
-    details: (items?.get(entry.invoiceId) || []).map(item => `${item.product_name_snapshot === item.product_code_snapshot ? ltrText(item.product_code_snapshot) : `${ltrText(item.product_code_snapshot)} ${item.product_name_snapshot}`} · ${/لون/.test(item.color_name_snapshot) ? '' : 'لون '}${item.color_name_snapshot || ltrText(item.color_code_snapshot)} · ${ltrText(formatQuantity(toHundredths(item.quantity), item.unit))} ${INVENTORY_UNITS[item.unit]} × ${ltrText(formatCents(toCents(item.unit_price_lyd)))} = ${ltrText(formatCents(toCents(item.line_total_lyd)))}`)
+    details: (items?.get(entry.invoiceId) || []).map(item => `${item.product_name_snapshot === item.product_code_snapshot ? ltrText(item.product_code_snapshot) : `${ltrText(item.product_code_snapshot)} ${item.product_name_snapshot}`}${item.color_code_snapshot ? ` · ${/لون/.test(item.color_name_snapshot) ? '' : 'لون '}${item.color_name_snapshot || ltrText(item.color_code_snapshot)}` : ''} · ${ltrText(formatQuantity(toHundredths(item.quantity), item.unit))} ${INVENTORY_UNITS[item.unit]} × ${ltrText(formatCents(toCents(item.unit_price_lyd)))} = ${ltrText(formatCents(toCents(item.line_total_lyd)))}`)
   }));
   if (!lines.length) { write('لا توجد حركات في هذه الفترة.', PAGE_WIDTH / 2, y + 44, { color: soft, align: 'center' }); y += 84; }
 

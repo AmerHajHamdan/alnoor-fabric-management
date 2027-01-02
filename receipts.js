@@ -158,7 +158,7 @@ async function loadReceipt(invoiceId, paymentId) {
     ...(invoice.note ? [{ text: `ملاحظة: ${invoice.note}`, bold: true }] : []),
     { rule: true },
     ...lines.flatMap(line => [
-      { text: `${ltrText(line.product_code_snapshot)} - ${line.product_name_snapshot} · ${ltrText(line.color_code_snapshot)} ${line.color_name_snapshot || ''}`, bold: true },
+      { text: line.color_code_snapshot ? `${ltrText(line.product_code_snapshot)} - ${line.product_name_snapshot} · ${ltrText(line.color_code_snapshot)} ${line.color_name_snapshot || ''}` : line.product_name_snapshot, bold: true },
       { label: `${formatQuantity(toHundredths(line.quantity), line.unit)} ${INVENTORY_UNITS[line.unit]} × ${formatCents(toCents(line.unit_price_lyd))}`, value: formatCents(toCents(line.line_total_lyd)) }
     ]),
     { rule: true },
