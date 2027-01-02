@@ -1058,10 +1058,10 @@ async function renderSessionSales(shop, session) {
   let invoices, payments, returns, staff;
   try {
     [invoices, payments, returns, staff] = await Promise.all([
-      fetchAllRows(() => db.from('invoices').select('id,invoice_number,created_by,created_at,discount_lyd,total_lyd,customers(name),invoice_lines(variant_id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity,line_total_lyd)').eq('cash_session_id', session.id).eq('state', 'posted').eq('kind', 'sale').order('created_at', { ascending: false }).order('id')),
+      fetchAllRows(() => db.from('invoices').select('id,invoice_number,created_by,created_at,discount_lyd,total_lyd,customers(name),invoice_lines(variant_id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit,quantity,unit_price_lyd,line_total_lyd)').eq('cash_session_id', session.id).eq('state', 'posted').eq('kind', 'sale').order('created_at', { ascending: false }).order('id')),
       fetchAllRows(() => db.from('customer_payments').select('id,invoice_id,method,amount_lyd').eq('cash_session_id', session.id).order('id')),
       // A return kept as a balance belongs to no drawer, so returns are found by their time.
-      fetchAllRows(() => inSession(db.from('return_requests').select('id,value_lyd,return_lines(quantity,invoice_lines(variant_id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit))').eq('shop_id', shop.id).eq('state', 'completed').gte('approved_at', session.opened_at)).order('id')),
+      fetchAllRows(() => inSession(db.from('return_requests').select('id,invoice_id,value_lyd,return_lines(quantity,invoice_lines(variant_id,product_code_snapshot,product_name_snapshot,color_code_snapshot,color_name_snapshot,unit))').eq('shop_id', shop.id).eq('state', 'completed').gte('approved_at', session.opened_at)).order('id')),
       loadStaff()
     ]);
   } catch (error) {
@@ -1093,14 +1093,23 @@ async function renderSessionSales(shop, session) {
   const table = (heads, rows) => `<div class="table-wrap"><table><thead><tr>${heads.map(head => `<th>${head}</th>`).join('')}</tr></thead><tbody>${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const quantity = (hundredths, unit) => hundredths ? `${formatQuantity(hundredths, unit)} ${INVENTORY_UNITS[unit]}` : '—';
   const rows = [...items.values()].sort((a, b) => b.cents - a.cents);
+  const sale = invoice => {
+    const total = toCents(invoice.total_lyd);
+    const methods = Object.entries({ ...PAYMENT_LABELS, deposit: 'من رصيد العميل' }).map(([method, label]) => [label, sum(paid.filter(row => row.invoice_id === invoice.id && row.method === method), 'amount_lyd')]);
+    const ways = [...methods, ['على الحساب', total - methods.reduce((all, [, cents]) => all + cents, 0)]].filter(([, cents]) => cents > 0);
+    const back = sum(returns.filter(row => row.invoice_id === invoice.id), 'value_lyd');
+    const notes = [toCents(invoice.discount_lyd) ? `خصم ${moneyText(toCents(invoice.discount_lyd))}` : '', hidden ? '' : ways.map(([label, cents]) => ways.length > 1 ? `${label} ${moneyText(cents)}` : label).join('، '), back ? `مرتجع ${moneyText(back)}` : ''].filter(Boolean);
+    return `<article class="session-sale"><header><span><b>${escapeLiveText(invoice.customers?.name || 'بيع مباشر')}</b><small>${timeText(invoice.created_at)} · ${escapeLiveText(staffName(staff, invoice.created_by))} · ${escapeLiveText(invoice.invoice_number)}</small></span><strong>${moneyText(total)}</strong></header>${invoice.invoice_lines.map(line => `<div class="session-line"><span>${lineLabel(line)}<small>${quantity(toHundredths(line.quantity), line.unit)} × ${formatCents(toCents(line.unit_price_lyd))}</small></span><span>${formatCents(toCents(line.line_total_lyd))}</span></div>`).join('')}<footer><span>${notes.join(' · ')}</span><button class="secondary-btn" data-session-invoice="${invoice.id}">فتح الفاتورة</button></footer></article>`;
+  };
   document.getElementById('session-sales').innerHTML = `<section class="card pos-panel"><div class="cash-totals">${tile('صافي المبيعات', sold - returned)}<div class="cash-tile"><small>عدد الفواتير</small><b>${invoices.length}</b></div>${tile('الخصم', discount)}${tile('المرتجعات', returned)}</div>${hidden ? '' : `<h2>كيف دُفعت مبيعات الجلسة</h2>${returned ? '<div class="subtle">قبل طرح المرتجعات.</div>' : ''}<div class="cash-totals">${Object.entries(PAYMENT_LABELS).map(([method, label]) => tile(label, sum(paid.filter(row => row.method === method), 'amount_lyd'))).join('')}${paid.some(row => row.method === 'deposit') ? tile('من أرصدة العملاء', sum(paid.filter(row => row.method === 'deposit'), 'amount_lyd')) : ''}${tile('على الحساب', sold - sum(paid, 'amount_lyd'))}</div>${collected ? `<div class="hint">وحُصّل في هذه الجلسة ${moneyText(collected)} من فواتير أقدم. ليست من مبيعاتها.</div>` : ''}`}</section>`
-    + (rows.length ? `<section class="card pos-panel"><h2>ما بيع في الجلسة</h2>${table(['الصنف / اللون', 'المباع', 'المرتجع', 'قيمة المباع (د.ل)'], [...rows.map(({ line, sold, returned, cents }) => [lineLabel(line), quantity(sold, line.unit), quantity(returned, line.unit), formatCents(cents)]), ['<b>المجموع قبل الخصم</b>', '', '', `<b>${formatCents(sold + discount)}</b>`]])}</section>` : '<section class="card pos-panel"><div class="subtle">لا توجد مبيعات في هذه الجلسة.</div></section>')
+    + `<section class="card pos-panel"><h2>مبيعات هذه الجلسة</h2>${invoices.map(sale).join('') || '<div class="subtle">لا توجد مبيعات في هذه الجلسة.</div>'}</section>`
     + (people.size > 1 ? `<section class="card pos-panel"><h2>مبيعات كل موظف</h2>${table(['الموظف', 'الفواتير', 'المبيعات (د.ل)'], [...people].sort(([, a], [, b]) => b.cents - a.cents).map(([id, row]) => [escapeLiveText(staffName(staff, id)), row.count, formatCents(row.cents)]))}</section>` : '')
-    + (invoices.length ? `<section class="card pos-panel"><details><summary>فواتير هذه الجلسة (${invoices.length})</summary>${invoices.map(invoice => `<div class="expense-row"><span>${escapeLiveText(invoice.invoice_number)} · ${escapeLiveText(invoice.customers?.name || 'بيع مباشر')}<br><small>${timeText(invoice.created_at)} · ${escapeLiveText(staffName(staff, invoice.created_by))}</small></span><span><b>${moneyText(toCents(invoice.total_lyd))}</b> <button class="secondary-btn" data-session-invoice="${invoice.id}">فتح</button></span></div>`).join('')}</details></section>` : '');
+    + (rows.length ? `<section class="card pos-panel"><details><summary>مجموع كل صنف</summary>${table(['الصنف / اللون', 'المباع', 'المرتجع', 'قيمة المباع (د.ل)'], [...rows.map(({ line, sold, returned, cents }) => [lineLabel(line), quantity(sold, line.unit), quantity(returned, line.unit), formatCents(cents)]), ['<b>المجموع قبل الخصم</b>', '', '', `<b>${formatCents(sold + discount)}</b>`]])}</details></section>` : '');
   document.querySelectorAll('[data-session-invoice]').forEach(button => button.onclick = () => {
     invoiceState.selectedId = button.dataset.sessionInvoice;
     invoiceState.filter = 'all';
     openNavPage('الفواتير');
+    showDetail(true);
   });
 }
 
